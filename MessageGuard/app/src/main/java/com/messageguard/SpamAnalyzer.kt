@@ -860,8 +860,8 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
                         // Fix B: Store in cache so repeated scans of same content stay consistent
                         if (decision != null) geminiScoreCache[msgHash] = Pair(decision, System.currentTimeMillis())
                         return decision
-                    } else if (code == 429) {
-                        Log.w("ULTRA_AI", "429 Rate Limit on $fullModelId — cooling 60s.")
+                    } else if (code == 429 || code == 503) {
+                        Log.w("ULTRA_AI", "$code Service Unavailable/Rate Limit on $fullModelId — cooling 60s.")
                         quotaExhaustedUntil[fullModelId] = System.currentTimeMillis() + 60_000L
                     } else if (code == 404) {
                         Log.e("ULTRA_AI", "404 Not Found on $fullModelId — skipping.")

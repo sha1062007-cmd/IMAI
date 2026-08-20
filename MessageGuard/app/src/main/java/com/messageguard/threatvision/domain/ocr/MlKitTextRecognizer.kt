@@ -38,7 +38,7 @@ class MlKitTextRecognizer : AutoCloseable {
                     val emails = extractEmails(fullText)
 
                     val wordCount = fullText.split(Regex("""\s+""")).filter { it.isNotBlank() }.size
-                    val isTooShortFragment = fullText.length < 18 && wordCount < 3 && urls.isEmpty()
+                    val isTooShortFragment = (fullText.length < 25 || wordCount < 4) && urls.isEmpty()
                     val isGarbled = isOcrGarbled(fullText) || isTooShortFragment
 
                     val effectiveUrls = if (isGarbled) emptyList() else urls.map { normalizeDomainOcr(it) }
@@ -49,7 +49,7 @@ class MlKitTextRecognizer : AutoCloseable {
                     if (fullText.isBlank()) {
                         android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: WARNING — OCR returned BLANK text. The cropped region may not contain readable text.")
                     } else if (isGarbled) {
-                        android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: OCR SUPPRESSED — Extracted text is either non-Latin/Tamil garble or stray UI fragment ('$fullText'). Returning incomplete.")
+                        android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: OCR SUPPRESSED — Extracted text is non-Latin garble or stray UI fragment ('${fullText.replace("\n", " ")}'). Returning incomplete.")
                     }
 
                     continuation.resume(
@@ -121,29 +121,37 @@ class MlKitTextRecognizer : AutoCloseable {
             return versionPattern.matches(token) && !IPV4_PATTERN.matches(token)
         }
 
+        private val VALID_TLDS = setOf(
+            "com", "org", "net", "in", "co.in", "io", "ai", "app", "dev", "co", "me", "gov", "edu",
+            "info", "biz", "xyz", "online", "site", "top", "club", "store", "tech", "link",
+            "uk", "us", "ca", "de", "fr", "au", "jp", "ru", "cn", "sbi", "bank"
+        )
+
         /**
-         * Extracts full URLs (http/https/www), bare web domains (e.g. secure-bank-login.com),
+         * Extracts full URLs (http/https/www), valid bare web domains (e.g. secure-bank-login.com),
          * and raw IPv4 address URLs (e.g. 185.34.22.10/login).
-         * Excludes email addresses (containing '@'), version numbers (2.0), document extensions (.pdf),
-         * and common prose abbreviations (e.g., p.m., etc.).
+         * Strict validation ensures random words or time formats (e.g. '14:02', 'Shahul.2') are not falsely extracted as URLs.
          */
         fun extractUrls(text: String): List<String> {
-            val urlPattern = Regex(
-                """^(https?://[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}(?:/[^\s]*)?)$""",
-                RegexOption.IGNORE_CASE
-            )
+            val schemePattern = Regex("""^(https?://[^\s]+|www\.[^\s]+)$""", RegexOption.IGNORE_CASE)
+            val bareDomainPattern = Regex("""^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.([a-zA-Z]{2,})(?:/[^\s]*)?$""", RegexOption.IGNORE_CASE)
+
             return text.split(Regex("""\s+"""))
-                .map { it.trimEnd('.', ',', ';', '!', '?', ')', '"', '\'') }
+                .map { it.trimEnd('.', ',', ';', '!', '?', ')', '"', '\'', '•', '-') }
                 .filter { token ->
                     val cleanToken = token.lowercase().trimStart('(', '"', '\'')
                     val extension = cleanToken.substringAfterLast('.', "")
+                    val tld = cleanToken.substringBefore('/').substringAfterLast('.', "")
 
                     cleanToken.isNotBlank() &&
                     !cleanToken.contains("@") &&
+                    !cleanToken.contains(":") && // Ignore time strings like 14:02
                     !isVersionNumber(cleanToken) &&
                     !COMMON_ABBREVIATIONS.contains(cleanToken) &&
                     !NON_URL_EXTENSIONS.contains(extension) &&
-                    (urlPattern.matches(cleanToken) || IPV4_PATTERN.matches(cleanToken))
+                    (schemePattern.matches(cleanToken) ||
+                     IPV4_PATTERN.matches(cleanToken) ||
+                     (bareDomainPattern.matches(cleanToken) && VALID_TLDS.contains(tld)))
                 }
                 .distinct()
                 .toList()
