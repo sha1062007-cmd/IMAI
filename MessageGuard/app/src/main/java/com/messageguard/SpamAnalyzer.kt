@@ -116,22 +116,25 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             }
 
             val officialDomains = setOf(
-                "google.com", "internshala.com", "github.com", "sbi.co.in", "onlinesbi.sbi",
-                "hdfcbank.com", "hdfc.com", "linkedin.com", "microsoft.com", "apple.com",
-                "amazon.in", "amazon.com", "flipkart.com", "paypal.com", "facebook.com", "netflix.com"
+                "google.com", "internshala.com", "github.com", "gitlab.com", "stackoverflow.com",
+                "sbi.co.in", "onlinesbi.sbi", "hdfcbank.com", "hdfc.com", "icicibank.com", "axisbank.com",
+                "linkedin.com", "microsoft.com", "apple.com", "amazon.in", "amazon.com",
+                "flipkart.com", "swiggy.com", "zomato.com", "jiomart.com", "jio.com", "airtel.in",
+                "paypal.com", "facebook.com", "netflix.com", "youtube.com", "instagram.com",
+                "whatsapp.com", "twitter.com", "x.com"
             )
 
             val protectedBrands = listOf(
-                "google", "internshala", "github", "sbi", "onlinesbi",
-                "hdfcbank", "hdfc", "linkedin", "microsoft", "apple",
-                "amazon", "flipkart", "paypal", "netflix", "facebook"
+                "google", "internshala", "github", "gitlab", "stackoverflow", "sbi", "onlinesbi",
+                "hdfcbank", "hdfc", "icicibank", "axisbank", "linkedin", "microsoft", "apple",
+                "amazon", "flipkart", "swiggy", "zomato", "jiomart", "paypal", "netflix", "facebook"
             )
 
             // 2. Parse eTLD+1 (registrable root domain) and subdomain prefix
             val (rootDomain, subdomainPrefix) = parseEtldPlusOne(unicodeHost)
 
-            // Rule: If root domain is an official brand root domain (e.g. paypal.com, google.com),
-            // subdomains like mail.paypal.com or accounts.google.com are LEGITIMATE (NOT FLAGGED).
+            // Rule: If root domain is an official brand root domain (e.g. github.com, paypal.com, google.com),
+            // subdomains like raw.githubusercontent.com, mail.paypal.com or accounts.google.com are LEGITIMATE (NOT FLAGGED).
             if (officialDomains.contains(rootDomain.lowercase())) {
                 return DomainAnalysisResult(isTyposquat = false, isHomograph = false)
             }
@@ -725,8 +728,12 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
 
     private fun isTrustedDomain(url: String): Boolean {
         val safeHosts = setOf(
-            "google.com", "linkedin.com", "microsoft.com", "apple.com", "amazon.com", "facebook.com",
-            "github.com", "netflix.com", "paypal.com", "flipkart.com", "sbi.co.in", "hdfcbank.com"
+            "google.com", "github.com", "gitlab.com", "stackoverflow.com", "linkedin.com",
+            "microsoft.com", "apple.com", "amazon.in", "amazon.com", "flipkart.com",
+            "swiggy.com", "zomato.com", "jiomart.com", "jio.com", "airtel.in", "netflix.com",
+            "paypal.com", "facebook.com", "youtube.com", "instagram.com", "whatsapp.com",
+            "twitter.com", "x.com", "sbi.co.in", "onlinesbi.sbi", "hdfcbank.com", "icicibank.com",
+            "axisbank.com", "internshala.com"
         )
         val host = extractDomain(url)
         return safeHosts.any { host == it || host.endsWith(".$it") }
@@ -877,6 +884,11 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         var maxScore = 0f
         val out = Array(1) { FloatArray(1) }
         urls.forEach { url ->
+            // If the domain is officially verified and not typosquatted, score it 0.0 (Clean)
+            if (isTrustedDomain(url)) {
+                explainabilityItems.add(ExplainabilityItem(url, "Official Domain: Verified legitimate service"))
+                return@forEach
+            }
             val inp = Array(1) { IntArray(200).apply {
                 val chars = url.lowercase()
                 for (i in 0 until minOf(chars.length, 200)) this[i] = chars[i].code.coerceIn(1, 127)

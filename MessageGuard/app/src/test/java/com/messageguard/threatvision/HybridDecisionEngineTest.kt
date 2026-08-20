@@ -219,4 +219,24 @@ class HybridDecisionEngineTest {
         assertEquals(ThreatVerdict.SAFE, result.verdict)
         assertFalse(result.isTamilContent)
     }
+
+    @Test
+    fun testGitHubUrlEvaluatesSafe() {
+        val content = ExtractedContent(
+            rawText = "Check out our project repository at https://github.com/sha1062007-cmd/STDAPP for the latest code changes.",
+            urls = listOf("https://github.com/sha1062007-cmd/STDAPP")
+        )
+
+        val result = engine.evaluate(
+            content = content,
+            edgeUrlScore = 0.0f,
+            edgeNlpScore = 0.05f,
+            edgeStructuralScore = 0.0f,
+            geminiCloudScore = 0
+        )
+
+        assertEquals(ThreatVerdict.SAFE, result.verdict)
+        assertEquals(ThreatCategory.SAFE, result.category)
+        assertTrue(result.riskScore < 30)
+    }
 }

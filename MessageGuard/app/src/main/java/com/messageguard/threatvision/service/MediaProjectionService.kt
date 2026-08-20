@@ -454,7 +454,8 @@ class MediaProjectionService : Service() {
                     }
                 }
 
-                if (isVoiceScan && result.isComplete) {
+                if (result.isComplete && (result.verdict == com.messageguard.threatvision.data.model.ThreatVerdict.DANGER ||
+                    result.verdict == com.messageguard.threatvision.data.model.ThreatVerdict.WARNING || isVoiceScan)) {
                     voiceManager.speakVerdict(result.verdict, result.reason, result.isTamilContent)
                 }
             } else {
