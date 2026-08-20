@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.messageguard.security.BankingOverlayDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,18 +33,39 @@ class AccessibilityEngineService : AccessibilityService() {
     private lateinit var spamAnalyzer: SpamAnalyzer
 
     private val isAnalyzing = AtomicBoolean(false)
+    private lateinit var bankingOverlayDetector: BankingOverlayDetector
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         prefs = getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
-        overlayManager = OverlayManager(this)
+        overlayManager = OverlayManager(this).also { mgr ->
+            // BUG FIX: Stop TTS immediately when the result popup is dismissed.
+            // Without this, the TTS engine keeps speaking even after the overlay view
+            // is removed from screen, because removing a view does NOT stop TextToSpeech.
+            mgr.onDismiss = {
+                com.messageguard.threatvision.domain.voice.VoiceCommandManager
+                    .getInstance(this)
+                    .stopSpeaking()
+            }
+        }
         repository = AnalysisRepository(this)
         spamAnalyzer = SpamAnalyzer(this)
+        bankingOverlayDetector = BankingOverlayDetector(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == "com.messageguard") return
+
+        // Sub-step 3: Overlay-During-Banking-App Detection.
+        // Fires on every window change; cheap path that bails immediately if not a banking app.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            ::bankingOverlayDetector.isInitialized &&
+            prefs.getBoolean(Constants.KEY_SERVICE_ENABLED, true)
+        ) {
+            bankingOverlayDetector.onForegroundPackageChanged(pkg)
+        }
+
         val app = SupportedApp.fromPackage(pkg) ?: return
         if (!isAppEnabled(app)) return
         if (!prefs.getBoolean(Constants.KEY_SERVICE_ENABLED, true)) return
@@ -87,6 +109,16 @@ class AccessibilityEngineService : AccessibilityService() {
                     withContext(Dispatchers.Main) {
                         if (outcome.analysisTriggered) {
                             overlayManager.transitionToResult(finalResult)
+                            
+                            if (finalResult.verdict == Verdict.WARNING || finalResult.verdict == Verdict.DANGER) {
+                                val voiceManager = com.messageguard.threatvision.domain.voice.VoiceCommandManager.getInstance(this@AccessibilityEngineService)
+                                val threatVerdict = when (finalResult.verdict) {
+                                    Verdict.DANGER -> com.messageguard.threatvision.data.model.ThreatVerdict.DANGER
+                                    Verdict.WARNING -> com.messageguard.threatvision.data.model.ThreatVerdict.WARNING
+                                    else -> com.messageguard.threatvision.data.model.ThreatVerdict.SAFE
+                                }
+                                voiceManager.speakVerdict(threatVerdict, finalResult.summary)
+                            }
                         } else {
                             // If analysis was filtered out (too short/system noise), dismiss the overlay
                             overlayManager.dismissOverlay()

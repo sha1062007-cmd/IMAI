@@ -50,9 +50,11 @@ object FloatingResultCard {
         val tvCategory = cardView.findViewById<TextView>(R.id.tv_category)
         val tvReason = cardView.findViewById<TextView>(R.id.tv_reason)
         val tvRecommendations = cardView.findViewById<TextView>(R.id.tv_recommendations)
+        val tvRecommendationsHeader = cardView.findViewById<TextView>(R.id.tv_rec_header)
         val btnDismiss = cardView.findViewById<TextView>(R.id.btn_dismiss)
         val btnToggleReport = cardView.findViewById<TextView>(R.id.btn_toggle_report)
         val container = cardView.findViewById<View>(R.id.result_card_container)
+        val presentation = ScanResultLocalizer.loading(context)
 
         container.setBackgroundResource(R.drawable.bg_overlay_warning)
         tvVerdict.text = "⚡ ANALYZING MESSAGE..."
@@ -63,6 +65,12 @@ object FloatingResultCard {
         tvReason.text = "Analyzing selected screen crop with 5 Edge ML models + Gemini Cloud AI..."
         tvRecommendations.text = "• Extracting text & links...\n• Evaluating UPI & Phishing signals..."
         btnToggleReport.visibility = View.GONE
+        tvVerdict.text = presentation.title
+        tvScore.text = presentation.score
+        tvCategory.text = presentation.status
+        tvReason.text = presentation.summary
+        tvRecommendationsHeader.visibility = View.GONE
+        tvRecommendations.text = presentation.recommendations
         btnDismiss.setOnClickListener { dismiss(context) }
 
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -121,28 +129,34 @@ object FloatingResultCard {
         val tvCategory = cardView.findViewById<TextView>(R.id.tv_category)
         val tvReason = cardView.findViewById<TextView>(R.id.tv_reason)
         val tvRecommendations = cardView.findViewById<TextView>(R.id.tv_recommendations)
+        val tvRecommendationsHeader = cardView.findViewById<TextView>(R.id.tv_rec_header)
         val btnDismiss = cardView.findViewById<TextView>(R.id.btn_dismiss)
         val btnToggleReport = cardView.findViewById<TextView>(R.id.btn_toggle_report)
         val layoutReportContainer = cardView.findViewById<View>(R.id.layout_report_container)
         val containerComponents = cardView.findViewById<android.widget.LinearLayout>(R.id.container_components)
+        val tvReportHeader = cardView.findViewById<TextView>(R.id.tv_report_header)
+        val presentation = ScanResultLocalizer.result(context, assessment)
 
-        tvVerdict.text = "VERDICT: ${assessment.verdict.name}"
-        tvCategory.text = "Category: ${assessment.category.name}"
-        tvReason.text = assessment.report?.summary ?: assessment.reason
+        tvVerdict.text = presentation.verdict
+        tvCategory.text = presentation.category
+        tvReason.text = presentation.summary
+        tvRecommendationsHeader.text = presentation.recommendationsHeader
+        tvRecommendationsHeader.visibility = View.VISIBLE
+        tvReportHeader.text = presentation.reportHeader
 
         // 400ms Count-up animation for Risk Score Number
         val targetScore = assessment.riskScore
         val scoreAnimator = android.animation.ValueAnimator.ofInt(0, targetScore).apply {
             duration = 400
             addUpdateListener { anim ->
-                tvScore.text = "Risk Score: ${anim.animatedValue}%"
+                tvScore.text = ScanResultLocalizer.riskScore(context, anim.animatedValue as Int, presentation.useTamil)
             }
         }
         scoreAnimator.start()
 
         // Build bulleted list of recommendations
         val recBuilder = StringBuilder()
-        assessment.recommendations.forEach { recommendation ->
+        presentation.recommendations.forEach { recommendation ->
             recBuilder.append("• ").append(recommendation).append("\n")
         }
         tvRecommendations.text = recBuilder.toString().trim()
@@ -172,6 +186,22 @@ object FloatingResultCard {
                     setTextColor(android.graphics.Color.parseColor(statusColor))
                     textSize = 11f
                     setPadding(0, 4, 0, 4)
+
+                    val localizedDetail = ScanResultLocalizer.componentDetail(
+                        context,
+                        comp.status,
+                        comp.detail,
+                        presentation.useTamil
+                    )
+                    val localizedDetailText = if (!localizedDetail.isNullOrBlank()) "\n   └ $localizedDetail" else ""
+                    val localizedScore = ScanResultLocalizer.componentScore(
+                        context,
+                        comp.score,
+                        comp.weight != 0.0,
+                        presentation.useTamil
+                    )
+                    val localizedLabel = ScanResultLocalizer.componentLabel(context, comp.label, presentation.useTamil)
+                    text = "$icon $localizedLabel: $localizedScore$localizedDetailText"
                     
                     // Reduced opacity (~50%) for N/A components so eyes prioritize active scores
                     if (comp.weight == 0.0) {
@@ -184,10 +214,10 @@ object FloatingResultCard {
             btnToggleReport.setOnClickListener {
                 if (layoutReportContainer.visibility == View.VISIBLE) {
                     layoutReportContainer.visibility = View.GONE
-                    btnToggleReport.text = "▼ Expand Full Threat Report"
+                    btnToggleReport.text = presentation.expandReport
                 } else {
                     layoutReportContainer.visibility = View.VISIBLE
-                    btnToggleReport.text = "▲ Collapse Threat Report"
+                    btnToggleReport.text = presentation.collapseReport
 
                     // Staggered Entrance Animation for component rows (60ms delay per row)
                     for (i in 0 until containerComponents.childCount) {
@@ -203,22 +233,27 @@ object FloatingResultCard {
                     }
                 }
             }
+            btnToggleReport.text = presentation.expandReport
         } else {
             btnToggleReport.visibility = View.GONE
         }
 
         // 3. Apply custom neon styles dynamically based on Threat Level
         val container = cardView.findViewById<View>(R.id.result_card_container)
-        when (assessment.verdict) {
-            ThreatVerdict.SAFE -> {
-                container.setBackgroundResource(R.drawable.bg_overlay_safe)
-                tvVerdict.setTextColor(context.getColor(R.color.safe_green))
-            }
-            ThreatVerdict.WARNING -> {
+        when {
+            !assessment.isComplete -> {
                 container.setBackgroundResource(R.drawable.bg_overlay_warning)
                 tvVerdict.setTextColor(context.getColor(R.color.warning_yellow))
             }
-            ThreatVerdict.DANGER -> {
+            assessment.verdict == ThreatVerdict.SAFE -> {
+                container.setBackgroundResource(R.drawable.bg_overlay_safe)
+                tvVerdict.setTextColor(context.getColor(R.color.safe_green))
+            }
+            assessment.verdict == ThreatVerdict.WARNING -> {
+                container.setBackgroundResource(R.drawable.bg_overlay_warning)
+                tvVerdict.setTextColor(context.getColor(R.color.warning_yellow))
+            }
+            else -> {
                 container.setBackgroundResource(R.drawable.bg_overlay_danger)
                 tvVerdict.setTextColor(context.getColor(R.color.danger_red))
             }
@@ -284,7 +319,7 @@ object FloatingResultCard {
         }
 
         // 7. Configure Auto-Dismiss logic
-        if (assessment.verdict == ThreatVerdict.SAFE) {
+        if (assessment.verdict == ThreatVerdict.SAFE && assessment.isComplete) {
             android.util.Log.d(TAG, "FloatingResultCard: SAFE verdict. Scheduling auto-dismiss in 5 seconds.")
             val runnable = Runnable {
                 android.util.Log.d(TAG, "FloatingResultCard: auto-dismiss timer expired. Dismissing card.")
@@ -303,6 +338,13 @@ object FloatingResultCard {
             mainHandler.post { dismiss(context) }
             return
         }
+
+        // BUG FIX: Stop any in-progress TTS utterance immediately.
+        // Removing the view from WindowManager does NOT stop TextToSpeech —
+        // the engine keeps speaking unless we explicitly call stop().
+        com.messageguard.threatvision.domain.voice.VoiceCommandManager
+            .getInstance(context.applicationContext)
+            .stopSpeaking()
 
         // Cancel pending timers
         autoDismissRunnable?.let {

@@ -5,6 +5,8 @@ import com.messageguard.threatvision.data.local.ThreatDao
 import com.messageguard.threatvision.data.local.entity.ThreatScanEntity
 import com.messageguard.threatvision.data.model.ExtractedContent
 import com.messageguard.threatvision.data.model.RiskAssessment
+import com.messageguard.threatvision.data.model.ThreatCategory
+import com.messageguard.threatvision.data.model.ThreatVerdict
 import com.messageguard.threatvision.domain.engine.HybridDecisionEngine
 import com.messageguard.threatvision.domain.ocr.MlKitTextRecognizer
 
@@ -17,16 +19,16 @@ class AnalyzeSelectedRegionUseCase(
 
     suspend fun execute(croppedBitmap: Bitmap, geminiCloudScore: Int? = null, geminiReason: String? = null): RiskAssessment {
         // 1. Run ML Kit OCR to extract text & entities
-        val content: ExtractedContent = textRecognizer.extractTextFromBitmap(croppedBitmap)
+        val content: ExtractedContent = try {
+            textRecognizer.extractTextFromBitmap(croppedBitmap)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            android.util.Log.w("ThreatVisionLog", "OCR did not complete; returning an incomplete scan result.", error)
+            return unavailableAssessment()
+        }
 
         if (content.rawText.isBlank()) {
-            return RiskAssessment(
-                riskScore = 0,
-                verdict = com.messageguard.threatvision.data.model.ThreatVerdict.WARNING,
-                category = com.messageguard.threatvision.data.model.ThreatCategory.SUSPICIOUS,
-                reason = "Could not analyze text in selected area. Please try re-selecting a clearer image region.",
-                recommendations = listOf("Ensure the selected screen region contains readable text.", "Try circling the message text again.")
-            )
+            return unavailableAssessment()
         }
 
         // 2. Sanitize content before any optional cloud API transmission
@@ -34,6 +36,7 @@ class AnalyzeSelectedRegionUseCase(
 
         // 3. Evaluate Edge ML & Hybrid decision using SpamAnalyzer models
         val spamAnalyzer = com.messageguard.SpamAnalyzer(context)
+        try {
         val indicators = mutableListOf<String>()
         val explainability = mutableListOf<com.messageguard.SpamAnalyzer.ExplainabilityItem>()
 
@@ -54,7 +57,7 @@ class AnalyzeSelectedRegionUseCase(
 
         if (finalGeminiScore == null) {
             val aiDecision = kotlinx.coroutines.withTimeoutOrNull(8000) {
-                spamAnalyzer.requestGeminiDirectPublic(content.rawText, indicators)
+                spamAnalyzer.requestGeminiDirectPublic(sanitizedTextForCloud, indicators)
             }
             if (aiDecision != null && aiDecision.score != -1) {
                 finalGeminiScore = aiDecision.score
@@ -85,6 +88,26 @@ class AnalyzeSelectedRegionUseCase(
         )
         threatDao.insertScan(entity)
 
+        // MediaProjectionService is the single Circle-to-Scan alert owner. Keeping this use
+        // case side-effect free prevents duplicate Resend alerts for one scan.
         return assessment
+        } finally {
+            spamAnalyzer.close()
+        }
+    }
+
+    companion object {
+        fun unavailableAssessment() = RiskAssessment(
+            riskScore = 0,
+            verdict = ThreatVerdict.SAFE,
+            category = ThreatCategory.SAFE,
+            reason = "No readable text was found. Scan was not completed.",
+            recommendations = listOf(
+                "Circle only the message text, not the full page.",
+                "Try again with larger, clearer text."
+            ),
+            isComplete = false
+        )
     }
 }
+

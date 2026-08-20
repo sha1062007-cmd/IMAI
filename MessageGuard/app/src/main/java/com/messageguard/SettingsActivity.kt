@@ -33,6 +33,7 @@ class SettingsActivity : AppCompatActivity() {
         val btnTest = findViewById<Button>(R.id.btn_test_key)
         val tvResult = findViewById<TextView>(R.id.tv_test_result)
         val progressTest = findViewById<ProgressBar>(R.id.progress_test)
+        val layoutApiKeyGroup = findViewById<android.view.View>(R.id.layout_api_key_group)
 
         val cbGmail = findViewById<CheckBox>(R.id.cb_gmail)
         val cbWhatsapp = findViewById<CheckBox>(R.id.cb_whatsapp)
@@ -50,6 +51,17 @@ class SettingsActivity : AppCompatActivity() {
             AppCompatDelegate.setDefaultNightMode(
                 if (checked) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
             )
+        }
+
+        val switchFloatingBubble = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switch_floating_bubble)
+        switchFloatingBubble?.isChecked = prefs.getBoolean(Constants.KEY_SHOW_FLOATING_BUBBLE, true)
+        switchFloatingBubble?.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(Constants.KEY_SHOW_FLOATING_BUBBLE, checked).apply()
+            if (checked && prefs.getBoolean(Constants.KEY_SERVICE_ENABLED, true)) {
+                com.messageguard.threatvision.service.FloatingBubbleService.startService(this)
+            } else {
+                com.messageguard.threatvision.service.FloatingBubbleService.stopService(this)
+            }
         }
 
         switchLogAll.isChecked = prefs.getBoolean(Constants.KEY_LOG_ALL_SCANS, false)
@@ -84,6 +96,12 @@ class SettingsActivity : AppCompatActivity() {
             } else {
                 AutoExportWorker.cancel(this@SettingsActivity)
             }
+        }
+
+        val switchLanguageTamil = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switch_language_tamil)
+        switchLanguageTamil.isChecked = prefs.getBoolean(Constants.KEY_LANGUAGE_TAMIL, false)
+        switchLanguageTamil.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(Constants.KEY_LANGUAGE_TAMIL, checked).apply()
         }
 
         val chipGroupRetention = findViewById<com.google.android.material.chip.ChipGroup>(R.id.chip_group_retention)
@@ -185,17 +203,35 @@ class SettingsActivity : AppCompatActivity() {
             testApiKey(key, btnTest, tvResult, progressTest)
         }
 
+        // If a compile-time API key is provided via BuildConfig, hide the API key input group
+        try {
+            val bundledKeyPresent = BuildConfig.GEMINI_API_KEY.isNotBlank() || BuildConfig.RESEND_API_KEY.isNotBlank()
+            if (bundledKeyPresent) {
+                layoutApiKeyGroup?.visibility = android.view.View.GONE
+                tvResult.text = "Using bundled API configuration"
+                tvResult.setTextColor(Color.parseColor("#34a853"))
+            }
+        } catch (_: Exception) {}
+
         val btnResetWeights = findViewById<Button>(R.id.btn_reset_weights)
         btnResetWeights?.setOnClickListener {
+            val resetWeights = floatArrayOf(
+                Constants.DEFAULT_WEIGHT_URL,
+                Constants.DEFAULT_WEIGHT_NLP,
+                Constants.DEFAULT_WEIGHT_BODMAS,
+                Constants.DEFAULT_WEIGHT_TYPOSQUAT,
+                Constants.DEFAULT_WEIGHT_REPUTATION
+            )
+            AdaptiveTrustEngine.boundAndNormalizeWeights(resetWeights)
             prefs.edit().apply {
-                putFloat(Constants.KEY_WEIGHT_URL, 0.35f)
-                putFloat(Constants.KEY_WEIGHT_NLP, 0.40f)
-                putFloat(Constants.KEY_WEIGHT_BODMAS, 0.25f)
-                putFloat(Constants.KEY_WEIGHT_TYPOSQUAT, 0.20f)
-                putFloat(Constants.KEY_WEIGHT_REPUTATION, 0.15f)
+                putFloat(Constants.KEY_WEIGHT_URL, resetWeights[0])
+                putFloat(Constants.KEY_WEIGHT_NLP, resetWeights[1])
+                putFloat(Constants.KEY_WEIGHT_BODMAS, resetWeights[2])
+                putFloat(Constants.KEY_WEIGHT_TYPOSQUAT, resetWeights[3])
+                putFloat(Constants.KEY_WEIGHT_REPUTATION, resetWeights[4])
             }.apply()
             updateModelConfidenceUi()
-            Toast.makeText(this, "Ensemble weights reset to defaults", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Ensemble weights reset to defaults (Sum = 1.0)", Toast.LENGTH_SHORT).show()
         }
 
         btnClearHistory.setOnClickListener {
@@ -216,11 +252,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun updateModelConfidenceUi() {
-        val wUrl = prefs.getFloat(Constants.KEY_WEIGHT_URL, 0.35f)
-        val wNlp = prefs.getFloat(Constants.KEY_WEIGHT_NLP, 0.40f)
-        val wBodmas = prefs.getFloat(Constants.KEY_WEIGHT_BODMAS, 0.25f)
-        val wTypo = prefs.getFloat(Constants.KEY_WEIGHT_TYPOSQUAT, 0.20f)
-        val wRep = prefs.getFloat(Constants.KEY_WEIGHT_REPUTATION, 0.15f)
+        val wUrl = prefs.getFloat(Constants.KEY_WEIGHT_URL, Constants.DEFAULT_WEIGHT_URL)
+        val wNlp = prefs.getFloat(Constants.KEY_WEIGHT_NLP, Constants.DEFAULT_WEIGHT_NLP)
+        val wBodmas = prefs.getFloat(Constants.KEY_WEIGHT_BODMAS, Constants.DEFAULT_WEIGHT_BODMAS)
+        val wTypo = prefs.getFloat(Constants.KEY_WEIGHT_TYPOSQUAT, Constants.DEFAULT_WEIGHT_TYPOSQUAT)
+        val wRep = prefs.getFloat(Constants.KEY_WEIGHT_REPUTATION, Constants.DEFAULT_WEIGHT_REPUTATION)
 
         val pctUrl = (wUrl * 100).toInt()
         val pctNlp = (wNlp * 100).toInt()

@@ -90,8 +90,13 @@ class MediaProjectionService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onCreate() {
+        super.onCreate()
         startForegroundNotification()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+
 
         if (intent?.action == ACTION_CAPTURE_FULL_SCREEN) {
             Log.d(TAG, "MediaProjectionService onStartCommand: ACTION_CAPTURE_FULL_SCREEN received.")
@@ -412,10 +417,11 @@ class MediaProjectionService : Service() {
         serviceScope.launch {
             Log.d(TAG, "MediaProjectionService: running analysis use case on background thread...")
             val result = withContext(Dispatchers.IO) {
+                val textRecognizer = com.messageguard.threatvision.domain.ocr.MlKitTextRecognizer()
                 try {
                     val db = com.messageguard.threatvision.data.local.ThreatDatabase.getDatabase(applicationContext)
                     val useCase = com.messageguard.threatvision.domain.usecase.AnalyzeSelectedRegionUseCase(
-                        com.messageguard.threatvision.domain.ocr.MlKitTextRecognizer(),
+                        textRecognizer,
                         com.messageguard.threatvision.domain.engine.HybridDecisionEngine(),
                         db.threatDao(),
                         applicationContext
@@ -423,7 +429,10 @@ class MediaProjectionService : Service() {
                     useCase.execute(bitmap)
                 } catch (e: Exception) {
                     Log.e(TAG, "Analysis failed", e)
-                    null
+                    com.messageguard.threatvision.domain.usecase.AnalyzeSelectedRegionUseCase.unavailableAssessment()
+                } finally {
+                    textRecognizer.close()
+                    if (!bitmap.isRecycled) bitmap.recycle()
                 }
             }
 
@@ -435,8 +444,8 @@ class MediaProjectionService : Service() {
                 com.messageguard.threatvision.ui.components.FloatingResultCard.show(this@MediaProjectionService, result)
 
                 // Dispatch Email Alert notification for WARNING and DANGER threats
-                if (result.verdict == com.messageguard.threatvision.data.model.ThreatVerdict.DANGER ||
-                    result.verdict == com.messageguard.threatvision.data.model.ThreatVerdict.WARNING) {
+                if (result.isComplete && (result.verdict == com.messageguard.threatvision.data.model.ThreatVerdict.DANGER ||
+                    result.verdict == com.messageguard.threatvision.data.model.ThreatVerdict.WARNING)) {
                     try {
                         val emailManager = com.messageguard.EmailAlertManager(applicationContext)
                         emailManager.sendAlertFromRiskAssessment(result, "Circle-to-Scan")
@@ -445,9 +454,8 @@ class MediaProjectionService : Service() {
                     }
                 }
 
-                if (isVoiceScan) {
-                    voiceManager.playVerdictTone(result.verdict)
-                    voiceManager.speakVerdict(result.verdict, result.reason)
+                if (isVoiceScan && result.isComplete) {
+                    voiceManager.speakVerdict(result.verdict, result.reason, result.isTamilContent)
                 }
             } else {
                 Log.e(TAG, "Analysis result is null. Skipping card display.")

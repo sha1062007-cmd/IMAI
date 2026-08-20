@@ -27,6 +27,9 @@ data class RiskAssessment(
     val category: ThreatCategory,
     val reason: String,
     val recommendations: List<String>,
-    val report: ThreatReport? = null
+    val report: ThreatReport? = null,
+    /** False when OCR did not produce readable text; this is not a SAFE verdict. */
+    val isComplete: Boolean = true,
+    /** Used only to choose the result language. It does not change the verdict. */
+    val isTamilContent: Boolean = false
 )
-

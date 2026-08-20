@@ -69,6 +69,7 @@ object QrPhishingDetector {
 
     fun isKnownPhishingPayload(payload: String): Boolean {
         val lower = payload.lowercase()
-        return lower.contains("upi://pay") && (lower.contains("collect") || lower.contains("request"))
+        return lower.contains("upi://pay") &&
+            (lower.contains("mode=collect") || Regex("""\bcollect\b""").containsMatchIn(lower))
     }
 }

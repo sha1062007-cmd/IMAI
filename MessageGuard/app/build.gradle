@@ -67,6 +67,37 @@ android {
             excludes += 'META-INF/LICENSE.md'
         }
     }
+
+    // 1. Optimize buildTypes for Hackathon Release & Demo testing
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.debug // Reuse debug keys for simple run installation
+        }
+        debug {
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+
+    // HybridDecisionEngine is deliberately JVM-testable, but it emits Android diagnostic logs.
+    // Give Android framework stubs their documented default return values in local unit tests.
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
+    // 2. Enable ABI Splits to generate single-architecture APKs (~15-20MB per file)
+    splits {
+        abi {
+            enable true
+            reset()
+            // Package for modern test devices (arm64-v8a) & common fallback devices (armeabi-v7a)
+            include "arm64-v8a", "armeabi-v7a"
+            universalApk true // Builds one multi-arch universal fallback APK
+        }
+    }
 }
 
 dependencies {
@@ -103,8 +134,8 @@ dependencies {
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.cardview:cardview:1.0.0'
 
-    // TFLite core + Select-TF-Ops delegate (updated to 2.16.1 for FULLY_CONNECTED v12 opcode support)
-    implementation 'org.tensorflow:tensorflow-lite:2.16.1'
+    // TFLite core + Select-TF-Ops delegate (core updated to 2.17.0 for FULLY_CONNECTED v12 opcode support)
+    implementation 'org.tensorflow:tensorflow-lite:2.17.0'
     implementation 'org.tensorflow:tensorflow-lite-select-tf-ops:2.16.1'
 
     // ONNX Runtime (BODMAS model)

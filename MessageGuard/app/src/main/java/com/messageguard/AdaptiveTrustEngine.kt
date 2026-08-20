@@ -102,10 +102,15 @@ object AdaptiveTrustEngine {
     }
 
     fun boundAndNormalizeWeights(weights: FloatArray) {
+        if (weights.isEmpty()) return
         val n = weights.size
         for (iter in 0 until 5) {
             for (i in 0 until n) {
-                weights[i] = weights[i].coerceIn(MIN_WEIGHT, MAX_WEIGHT)
+                weights[i] = if (weights[i].isFinite() && weights[i] >= 0f) {
+                    weights[i].coerceIn(MIN_WEIGHT, MAX_WEIGHT)
+                } else {
+                    MIN_WEIGHT
+                }
             }
             val sum = weights.sum()
             if (sum > 0f) {

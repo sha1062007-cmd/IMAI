@@ -23,3 +23,14 @@
 # OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
+
+# Apache POI dependencies warnings suppression (R8 / Proguard)
+-dontwarn org.apache.poi.**
+-dontwarn org.apache.xmlbeans.**
+-dontwarn javax.xml.stream.**
+-dontwarn net.sf.saxon.**
+-dontwarn org.apache.batik.**
+-dontwarn org.osgi.framework.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**

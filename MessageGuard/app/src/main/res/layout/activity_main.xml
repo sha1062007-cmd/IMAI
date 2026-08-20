@@ -370,6 +370,20 @@
             android:layout_marginBottom="8dp" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_scan_installed_apps"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:text="Scan Installed Apps for Banking Trojans"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="#FFB74D"
+            app:strokeColor="#FFB74D"
+            app:strokeWidth="1.5dp"
+            app:cornerRadius="12dp"
+            android:layout_marginBottom="8dp" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_view_history"
             android:layout_width="match_parent"
             android:layout_height="52dp"

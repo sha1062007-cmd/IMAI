@@ -25,11 +25,19 @@ class CapturePermissionActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE_SCREEN_CAPTURE = 1001
+        const val EXTRA_USE_ACTIVE_PROJECTION = "com.messageguard.extra.USE_ACTIVE_PROJECTION"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+
+        if (intent.getBooleanExtra(EXTRA_USE_ACTIVE_PROJECTION, false) && MediaProjectionService.isSessionActive) {
+            android.util.Log.d("ThreatVisionLog", "Quick Settings scan: reusing active projection session.")
+            startService(Intent(this, OverlaySelectionService::class.java))
+            finish()
+            return
+        }
 
         val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         @Suppress("DEPRECATION")
@@ -47,7 +55,7 @@ class CapturePermissionActivity : Activity() {
                     putExtra(MediaProjectionService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(MediaProjectionService.EXTRA_DATA_INTENT, data)
                 }
-                startService(serviceIntent)
+                androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent)
             } else {
                 android.util.Log.d("ThreatVisionLog", "MediaProjection consent DENIED or cancelled by user.")
             }

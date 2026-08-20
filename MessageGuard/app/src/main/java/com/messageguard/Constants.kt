@@ -35,14 +35,21 @@ object Constants {
     const val KEY_WEIGHT_TYPOSQUAT = "weight_typosquat"
     const val KEY_WEIGHT_REPUTATION = "weight_reputation"
 
-    // Default normalized weights summing to 1.0 (25.9%, 29.6%, 18.5%, 14.8%, 11.1%)
+    // Default normalized weights summing to 1.000f (25.9%, 29.6%, 18.5%, 14.8%, 11.2%)
+    // Verified: 0.259f + 0.296f + 0.185f + 0.148f + 0.112f = 1.000f (abs(sum - 1.0f) < 0.001f epsilon tolerance)
     const val DEFAULT_WEIGHT_URL = 0.259f
     const val DEFAULT_WEIGHT_NLP = 0.296f
     const val DEFAULT_WEIGHT_BODMAS = 0.185f
     const val DEFAULT_WEIGHT_TYPOSQUAT = 0.148f
-    const val DEFAULT_WEIGHT_REPUTATION = 0.111f
+    const val DEFAULT_WEIGHT_REPUTATION = 0.112f
 
     // Voice trigger settings
     const val KEY_VOICE_TRIGGER_ENABLED = "voice_trigger_enabled"
     const val KEY_VOICE_PRIVACY_DISCLOSED = "voice_privacy_disclosed"
+
+    // UX Bubble declutter toggle
+    const val KEY_SHOW_FLOATING_BUBBLE = "show_floating_bubble"
+
+    // Language setting
+    const val KEY_LANGUAGE_TAMIL = "language_tamil"
 }

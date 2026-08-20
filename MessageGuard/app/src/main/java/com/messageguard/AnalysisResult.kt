@@ -17,7 +17,12 @@ enum class SupportedApp(val packageName: String, val displayName: String) {
     INSTAGRAM("com.instagram.android", "Instagram"),
     LINKEDIN("com.linkedin.android", "LinkedIn");
     companion object {
-        fun fromPackage(pkg: String) = values().find { it.packageName == pkg }
+        fun fromPackage(pkg: String): SupportedApp? {
+            if (pkg == "com.google.android.apps.messaging" || pkg == "com.android.mms" || pkg == "com.samsung.android.messaging") {
+                return SMS
+            }
+            return values().find { it.packageName == pkg }
+        }
     }
 }
 

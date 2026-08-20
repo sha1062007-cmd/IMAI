@@ -13,7 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class MlKitTextRecognizer {
+class MlKitTextRecognizer : AutoCloseable {
 
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
@@ -150,7 +150,7 @@ class MlKitTextRecognizer {
         }
     }
 
-    fun close() {
+    override fun close() {
         recognizer.close()
     }
 }

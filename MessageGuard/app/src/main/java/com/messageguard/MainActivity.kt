@@ -132,7 +132,7 @@ class MainActivity : AppCompatActivity() {
                             .setMessage(
                                 "English:\nMessageGuard processes voice commands using Android Speech Services " +
                                 "(on-device when available, or via Google's secure speech API). Audio is processed " +
-                                "transiently for wake-word detection and is never recorded, saved, or stored by MessageGuard.\n\n" +
+                                "only after you hold the scan bubble to speak; it is never recorded, saved, or stored by MessageGuard.\n\n" +
                                 "தமிழ்:\nமெசேஜ்கார்ட் குரல் கட்டளைகளை ஆண்ட்ராய்டு ஸ்பீச் சேவை மூலம் பரிசோதிக்கிறது " +
                                 "(கிடைக்கும் போது சாதனத்திலும் அல்லது கூகுளின் பாதுகாப்பான குரல் API மூலமாகவும்). " +
                                 "குரல் சொற்கள் எங்கும் சேமிக்கப்படாது அல்லது பதிவு செய்யப்படாது."
@@ -147,8 +147,8 @@ class MainActivity : AppCompatActivity() {
                                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                     ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_CODE_RECORD_AUDIO)
                                 } else {
-                                    com.messageguard.threatvision.domain.voice.VoiceCommandManager.getInstance(this).startContinuousListening()
-                                    checkAndRequestBatteryExemption()
+                                 // Voice trigger (always-on) is DISABLED. PTT via bubble tap is the only voice entry point.
+                                 android.util.Log.d("ThreatVisionLog", "MainActivity: RECORD_AUDIO granted. PTT mode active — no continuous listening started.")
                                 }
                             }
                             .setNegativeButton("Decline / நிராகரி") { dialog, _ ->
@@ -182,15 +182,15 @@ class MainActivity : AppCompatActivity() {
                             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_CODE_RECORD_AUDIO)
                             } else {
-                                com.messageguard.threatvision.domain.voice.VoiceCommandManager.getInstance(this).startContinuousListening()
-                                checkAndRequestBatteryExemption()
+                                // Voice trigger (always-on) is DISABLED. PTT via bubble tap is the only voice entry point.
+                                android.util.Log.d("ThreatVisionLog", "MainActivity: Voice-enabled pref set but continuous listening is disabled. PTT active.")
                             }
                         }
                     }
                 } else {
                     com.messageguard.threatvision.service.FloatingBubbleService.stopService(this)
                     stopService(Intent(this, com.messageguard.threatvision.service.MediaProjectionService::class.java))
-                    com.messageguard.threatvision.domain.voice.VoiceCommandManager.getInstance(this).stopContinuousListening()
+                    com.messageguard.threatvision.domain.voice.VoiceCommandManager.getInstance(this).cancelListening()
                     android.util.Log.d("ThreatVisionLog", "Protection disabled: services stopped, projection session cleared.")
                 }
             }
@@ -231,6 +231,36 @@ class MainActivity : AppCompatActivity() {
 
             findViewById<Button>(R.id.btn_scan_qr)?.setOnClickListener {
                 qrPickerLauncher.launch("image/*")
+            }
+
+            findViewById<Button>(R.id.btn_scan_installed_apps)?.setOnClickListener {
+                lifecycleScope.launch {
+                    val analyzer = com.messageguard.security.BankAppSecurityAnalyzer(this@MainActivity)
+                    val risks = analyzer.analyzeInstalledPermissionCombos()
+                    val alertable = risks.filter { it.shouldAlertUser }
+
+                    val title = if (alertable.isNotEmpty()) {
+                        "⚠️ ${alertable.size} High Risk Banking Trojan Combo(s)"
+                    } else if (risks.isNotEmpty()) {
+                        "ℹ️ Installed App Audit (${risks.size} Monitored Apps)"
+                    } else {
+                        "✓ Device Clean — No High Risk Combos"
+                    }
+
+                    val message = if (risks.isEmpty()) {
+                        "No installed applications request dangerous OTP/SMS + Overlay + Accessibility permission combinations."
+                    } else {
+                        risks.take(5).joinToString("\n\n") { app ->
+                            "• ${app.appName} (${app.packageName})\n  Risk Score: ${app.riskScore}/100 [${app.riskLevel}]\n  Installer: ${if (app.isSideloaded) "Sideloaded / Non-PlayStore" else "Google Play Store"}\n  Permissions: ${app.dangerousPermissionsFound.joinToString(", ")}"
+                        }
+                    }
+
+                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle(title)
+                        .setMessage(message)
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
             }
 
             requestNotificationPermission()
@@ -367,9 +397,7 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_CODE_RECORD_AUDIO) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                android.util.Log.d("ThreatVisionLog", "MainActivity: RECORD_AUDIO granted. Initiating always-on listening.")
-                com.messageguard.threatvision.domain.voice.VoiceCommandManager.getInstance(this).startContinuousListening()
-                checkAndRequestBatteryExemption()
+                android.util.Log.d("ThreatVisionLog", "MainActivity: RECORD_AUDIO granted. PTT mode active — no continuous listening started.")
             } else {
                 android.util.Log.w("ThreatVisionLog", "MainActivity: RECORD_AUDIO denied.")
             }

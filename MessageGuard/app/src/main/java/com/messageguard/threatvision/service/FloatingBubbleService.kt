@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.TypedValue
+import android.content.ActivityNotFoundException
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -66,6 +67,8 @@ class FloatingBubbleService : Service() {
         }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -73,10 +76,11 @@ class FloatingBubbleService : Service() {
         startForegroundServiceNotification()
         setupFloatingBubble()
         setupVoiceCallbacks()
-        startAlwaysOnListeningIfPermitted()
+        // Always-on wake-word listening is DISABLED (architecturally broken on Android).
+        // Voice entry point is Push-to-Talk only (bubble tap → startListeningForCommand).
     }
 
-    private fun startForegroundServiceNotification() {
+    private fun startForegroundServiceNotification(includeMicrophone: Boolean = false) {
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -85,24 +89,26 @@ class FloatingBubbleService : Service() {
                 "Threat Vision Active",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "MessageGuard is listening for voice commands"
+                description = "MessageGuard's protection bubble is active"
             }
             notificationManager.createNotificationChannel(channel)
         }
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Threat Vision Active")
-            .setContentText("MessageGuard is listening for voice commands")
+            .setContentText("Tap to scan; hold for a voice command")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Android 14+ requires specifying foreground service type
+            // The microphone type is added only during an explicit, permitted PTT command.
+            val foregroundType = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                if (includeMicrophone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                foregroundType
             )
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -112,6 +118,13 @@ class FloatingBubbleService : Service() {
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    /** Android 14+ requires this type only while an explicit PTT command is active. */
+    private fun enableMicrophoneForegroundType() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForegroundServiceNotification(includeMicrophone = true)
         }
     }
 
@@ -241,12 +254,6 @@ class FloatingBubbleService : Service() {
             spinAnimation?.cancel()
 
             when (state) {
-                VoiceCommandManager.ListeningState.IDLE_WAKEWORD -> {
-                    // State 1: subtle green mic badge, no animation
-                    micBadge?.visibility = View.VISIBLE
-                    statusLabel?.visibility = View.GONE
-                    (micBadge?.background as? GradientDrawable)?.setColor(Color.parseColor("#4CAF50"))
-                }
                 VoiceCommandManager.ListeningState.ACTIVE_COMMAND -> {
                     // State 2: pulsing neon ring + "Listening..." label
                     micBadge?.visibility = View.VISIBLE
@@ -313,30 +320,19 @@ class FloatingBubbleService : Service() {
             handleVoiceCommand(command, voiceManager)
         }
 
-        // Wire up errors
+        // Wire up errors — simple message + audio already handled in VoiceCommandManager
         voiceManager.onError = { errorMsg ->
             android.util.Log.e("ThreatVisionLog", "VoiceCommandManager error: $errorMsg")
-            android.widget.Toast.makeText(this, errorMsg, android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, errorMsg, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun startAlwaysOnListeningIfPermitted() {
-        // Only start continuous listening if RECORD_AUDIO is already granted
-        if (androidx.core.content.ContextCompat.checkSelfPermission(
-                this, android.Manifest.permission.RECORD_AUDIO
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            android.util.Log.d("ThreatVisionLog", "FloatingBubbleService: RECORD_AUDIO granted. Starting always-on wake-word listening.")
-            VoiceCommandManager.getInstance(this).startContinuousListening()
-        } else {
-            android.util.Log.d("ThreatVisionLog", "FloatingBubbleService: RECORD_AUDIO not yet granted. Always-on disabled until permission is granted.")
-        }
-    }
 
     private fun handleVoiceCommand(command: VoiceCommandManager.VoiceCommand, voiceManager: VoiceCommandManager) {
         when (command) {
             is VoiceCommandManager.VoiceCommand.ScanThis -> {
                 android.util.Log.d("ThreatVisionLog", "Voice command: 'scan this'. Launching circle selection overlay.")
+                voiceManager.playPreScanChime()
                 android.widget.Toast.makeText(this, "Opening selection canvas...", android.widget.Toast.LENGTH_SHORT).show()
                 voiceManager.signalAnalyzing()
                 onBubbleTapped()
@@ -368,6 +364,20 @@ class FloatingBubbleService : Service() {
                     pendingFullScreenCapture = captureRunnable
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(captureRunnable, 1500)
                 }
+            }
+            is VoiceCommandManager.VoiceCommand.ToggleOn -> {
+                android.util.Log.d("ThreatVisionLog", "Voice command: 'turn on'. Enabling Threat Vision protection.")
+                getSharedPreferences(com.messageguard.Constants.PREFS_NAME, MODE_PRIVATE)
+                    .edit().putBoolean(com.messageguard.Constants.KEY_SERVICE_ENABLED, true).apply()
+                android.widget.Toast.makeText(this, "Threat Vision Protection ON", android.widget.Toast.LENGTH_SHORT).show()
+                voiceManager.signalAnalysisComplete()
+            }
+            is VoiceCommandManager.VoiceCommand.ToggleOff -> {
+                android.util.Log.d("ThreatVisionLog", "Voice command: 'turn off'. Disabling Threat Vision protection.")
+                getSharedPreferences(com.messageguard.Constants.PREFS_NAME, MODE_PRIVATE)
+                    .edit().putBoolean(com.messageguard.Constants.KEY_SERVICE_ENABLED, false).apply()
+                android.widget.Toast.makeText(this, "Threat Vision Protection OFF", android.widget.Toast.LENGTH_SHORT).show()
+                voiceManager.signalAnalysisComplete()
             }
             is VoiceCommandManager.VoiceCommand.Unknown -> {
                 android.util.Log.w("ThreatVisionLog", "Voice command unrecognized: '${command.spokenText}'")
@@ -455,7 +465,7 @@ class FloatingBubbleService : Service() {
      * to command listening (skipping the wake word).
      */
     private fun onBubbleLongPressed() {
-        android.util.Log.d("ThreatVisionLog", "FloatingBubbleService: Long-press detected. Push-to-talk fallback.")
+        android.util.Log.d("ThreatVisionLog", "FloatingBubbleService: Long-press detected. Starting one-shot PTT.")
 
         // Cancel any pending full-screen capture if user long-presses again
         cancelPendingFullScreenCapture()
@@ -481,9 +491,21 @@ class FloatingBubbleService : Service() {
             return
         }
 
-        // Permission granted — start one-shot command listening (push-to-talk)
-        android.widget.Toast.makeText(this, "🎙️ Listening... (Say 'scan this' or 'scan the page')", android.widget.Toast.LENGTH_SHORT).show()
-        VoiceCommandManager.getInstance(this).startListeningForCommand()
+        // Permission granted — start in-app one-shot command listening (push-to-talk)
+        enableMicrophoneForegroundType()
+        val voiceManager = com.messageguard.threatvision.domain.voice.VoiceCommandManager.getInstance(this)
+        android.widget.Toast.makeText(this, "🎙️ Listening... Say 'scan this' or 'scan the page'", android.widget.Toast.LENGTH_SHORT).show()
+        try {
+            voiceManager.startListeningForCommand()
+        } catch (e: Exception) {
+            android.util.Log.w("ThreatVisionLog", "Failed to start in-app voice listener: $e")
+            voiceManager.playTryAgainChime()
+            android.widget.Toast.makeText(this, "Didn't catch that, try again", android.widget.Toast.LENGTH_LONG).show()
+            val mainActivityIntent = Intent(this, com.messageguard.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(mainActivityIntent)
+        }
     }
 
     /**

@@ -1,62 +1,107 @@
 package com.messageguard
 
-import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.annotation.RequiresApi
-import com.messageguard.threatvision.domain.voice.VoiceCommandManager
-import com.messageguard.threatvision.service.FloatingBubbleService
 import com.messageguard.threatvision.service.MediaProjectionService
+import com.messageguard.threatvision.ui.main.CapturePermissionActivity
 
+/** Quick Settings safety-net trigger for Circle-to-Scan. */
 @RequiresApi(Build.VERSION_CODES.N)
 class ProtectionTileService : TileService() {
-
-    private lateinit var prefs: SharedPreferences
-
-    override fun onCreate() {
-        super.onCreate()
-        prefs = getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
-    }
 
     override fun onStartListening() {
         super.onStartListening()
         updateTileState()
     }
 
+    override fun onTileAdded() {
+        super.onTileAdded()
+        android.util.Log.d("ThreatVisionLog", "Quick Settings scan tile added.")
+    }
+
     override fun onClick() {
         super.onClick()
-        val currentState = prefs.getBoolean(Constants.KEY_SERVICE_ENABLED, true)
-        val newState = !currentState
-
-        prefs.edit().putBoolean(Constants.KEY_SERVICE_ENABLED, newState).apply()
-
-        if (newState) {
-            if (Settings.canDrawOverlays(this)) {
-                FloatingBubbleService.startService(this)
+        if (!Settings.canDrawOverlays(this)) {
+            android.util.Log.w("ThreatVisionLog", "Quick Settings scan blocked: overlay permission missing.")
+            android.widget.Toast.makeText(this, "Allow display over other apps to scan.", android.widget.Toast.LENGTH_LONG).show()
+            val settingsIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                data = android.net.Uri.parse("package:$packageName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val voiceEnabled = prefs.getBoolean(Constants.KEY_VOICE_TRIGGER_ENABLED, false)
-            if (voiceEnabled) {
-                VoiceCommandManager.getInstance(this).startContinuousListening()
+            safeStartActivityAndCollapse(settingsIntent)
+            return
+        }
+
+        val prefs = getSharedPreferences(com.messageguard.Constants.PREFS_NAME, MODE_PRIVATE)
+        val currentlyEnabled = prefs.getBoolean(com.messageguard.Constants.KEY_SERVICE_ENABLED, false)
+        val nextEnabled = !currentlyEnabled
+
+        prefs.edit().putBoolean(com.messageguard.Constants.KEY_SERVICE_ENABLED, nextEnabled).apply()
+
+        android.util.Log.d(
+            "ThreatVisionLog",
+            "Quick Settings Threat Vision tile toggled. nextEnabled=$nextEnabled"
+        )
+
+        if (nextEnabled) {
+            // Turn ON: Start floating bubble service & request media projection consent if needed
+            com.messageguard.threatvision.service.FloatingBubbleService.startService(this)
+            android.widget.Toast.makeText(this, "Threat Vision ON", android.widget.Toast.LENGTH_SHORT).show()
+            
+            if (!com.messageguard.threatvision.service.MediaProjectionService.isSessionActive) {
+                val scanIntent = Intent(this, CapturePermissionActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                safeStartActivityAndCollapse(scanIntent)
             }
         } else {
-            FloatingBubbleService.stopService(this)
-            stopService(Intent(this, MediaProjectionService::class.java))
-            VoiceCommandManager.getInstance(this).stopContinuousListening()
+            // Turn OFF: Stop floating bubble service
+            com.messageguard.threatvision.service.FloatingBubbleService.stopService(this)
+            android.widget.Toast.makeText(this, "Threat Vision OFF", android.widget.Toast.LENGTH_SHORT).show()
         }
 
         updateTileState()
     }
 
+    private fun safeStartActivityAndCollapse(intent: Intent) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val pendingIntent = android.app.PendingIntent.getActivity(
+                    this,
+                    0,
+                    intent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                startActivityAndCollapse(pendingIntent)
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(intent)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ThreatVisionLog", "TileService failed to start activity", e)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        }
+    }
+
     private fun updateTileState() {
         val qsTile = qsTile ?: return
-        val isEnabled = prefs.getBoolean(Constants.KEY_SERVICE_ENABLED, true)
+        val prefs = getSharedPreferences(com.messageguard.Constants.PREFS_NAME, MODE_PRIVATE)
+        val isServiceEnabled = prefs.getBoolean(com.messageguard.Constants.KEY_SERVICE_ENABLED, false)
+        val isActive = isServiceEnabled || MediaProjectionService.isSessionActive
 
-        qsTile.state = if (isEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        qsTile.label = if (isEnabled) "Protection ON" else "Protection OFF"
+        qsTile.state = if (isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        qsTile.label = "Threat Vision"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            qsTile.subtitle = if (isActive) "Protection ON" else "Protection OFF"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            qsTile.icon = android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_shield)
+        }
         qsTile.updateTile()
     }
 }

@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:allowBackup="true"
@@ -51,7 +52,6 @@
             android:name=".threatvision.ui.main.CapturePermissionActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
         <service
             android:name=".AccessibilityEngineService"
             android:exported="true"
@@ -90,13 +90,16 @@
 
         <service
             android:name=".ProtectionTileService"
-            android:icon="@mipmap/ic_launcher"
-            android:label="Protection"
+            android:icon="@drawable/ic_shield"
+            android:label="Threat Vision"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
         </service>
 
         <receiver
@@ -107,6 +110,5 @@
             </intent-filter>
         </receiver>
     </application>
-
 
 </manifest>

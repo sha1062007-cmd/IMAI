@@ -43,6 +43,14 @@ class OverlayManager(private val context: Context) {
     private var currentResult: AnalysisResult? = null
     private var lastDismissedAt = 0L
 
+    /**
+     * Optional callback invoked immediately when the overlay is dismissed by the user
+     * (close button, see-report tap, or auto-timeout).
+     * Hook this up to stop any active TTS utterance so the voice doesn't
+     * keep speaking after the result popup disappears.
+     */
+    var onDismiss: (() -> Unit)? = null
+
     private val enterAnimation: Animation by lazy {
         AnimationUtils.loadAnimation(context, R.anim.anim_overlay_enter)
     }
@@ -354,6 +362,9 @@ class OverlayManager(private val context: Context) {
     }
 
     private fun onUserDismissed() {
+        // Stop any active TTS utterance immediately — the popup is gone,
+        // we must not let the voice keep speaking in the background.
+        onDismiss?.invoke()
         isOverlayShowing = false
         lastDismissedAt = System.currentTimeMillis()
         removeOverlay()
