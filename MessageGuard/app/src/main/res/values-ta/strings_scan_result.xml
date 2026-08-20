@@ -24,7 +24,7 @@
     <string name="result_summary_safe">தீங்கிழைக்கும் அறிகுறிகளோ சந்தேகமான இணைப்புகளோ கண்டறியப்படவில்லை.</string>
     <string name="result_summary_warning">சந்தேகமான அறிகுறிகள் கண்டறியப்பட்டன. எச்சரிக்கையுடன் தொடருங்கள்.</string>
     <string name="result_summary_danger">அதிக ஆபத்துள்ள மோசடி அறிகுறிகள் கண்டறியப்பட்டன. இணைப்புகளைத் திறக்கவோ முக்கியத் தகவல்களைப் பகிரவோ வேண்டாம்.</string>
-    <string name="result_summary_incomplete">வாசிக்கக்கூடிய உரை கிடைக்கவில்லை. இந்த ஸ்கேன் முடிக்கப்படவில்லை.</string>
+    <string name="result_summary_incomplete">OCR மூலம் உரையைத் தெளிவாக வாசிக்க முடியவில்லை. தமிழ்/பிராந்திய மொழிச் செய்திகளுக்கு அணுகல்தன்மை ஸ்கேனைப் (Accessibility Scan) பயன்படுத்தவும்.</string>
     <string name="result_recommendations_header">பரிந்துரைகள்:</string>
     <string name="result_recommendation_safe">உள்ளடக்கம் இயல்பாகத் தெரிகிறது. விழிப்புடன் இருங்கள்.</string>
     <string name="result_recommendation_warning_one">அனுப்புநரை அதிகாரப்பூர்வ வழியில் சரிபார்க்கவும்.</string>
@@ -32,8 +32,8 @@
     <string name="result_recommendation_danger_one">இணைப்புகளைத் திறக்கவோ UPI PIN-ஐ உள்ளிடவோ வேண்டாம்.</string>
     <string name="result_recommendation_danger_two">OTP, கடவுச்சொல் அல்லது வங்கி விவரங்களை ஒருபோதும் பகிர வேண்டாம்.</string>
     <string name="result_recommendation_danger_three">அனுப்புநரைத் தடுத்து செய்தியை நீக்கவும்.</string>
-    <string name="result_recommendation_incomplete_one">முழுப் பக்கத்தை அல்ல, செய்தி உரையை மட்டும் வட்டமிடுங்கள்.</string>
-    <string name="result_recommendation_incomplete_two">பெரிய மற்றும் தெளிவான உரையுடன் மீண்டும் முயற்சிக்கவும்.</string>
+    <string name="result_recommendation_incomplete_one">பிராந்திய மொழி உரைகளை 100% துல்லியமாக வாசிக்க அணுகல்தன்மை ஸ்கேனைப் பயன்படுத்தவும்.</string>
+    <string name="result_recommendation_incomplete_two">அல்லது ஆங்கில உரையுடன் மீண்டும் வட்டமிட்டு முயற்சிக்கவும்.</string>
 
     <string name="result_expand_report">▼ முழு அச்சுறுத்தல் அறிக்கையை விரிவாக்கு</string>
     <string name="result_collapse_report">▲ முழு அச்சுறுத்தல் அறிக்கையைச் சுருக்கு</string>

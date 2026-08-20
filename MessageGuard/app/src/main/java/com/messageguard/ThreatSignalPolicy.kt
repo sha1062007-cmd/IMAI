@@ -31,8 +31,12 @@ object ThreatSignalPolicy {
             "suspend(?:ed)?|block(?:ed)?|deactivate(?:d)?)\\b",
         RegexOption.IGNORE_CASE
     )
+    // FP-4 FIX: Removed "contact", "visit", "call", "open" — these appear constantly in legitimate
+    // messages (e.g. "call 1800-11-2211", "contact our branch", "visit incometax.gov.in").
+    // The full 10-word set made the corroboration threshold of 2 too easy to reach with a single
+    // additional signal like urgency. Retained words are genuinely directive phishing actions.
     private val actionPattern = Regex(
-        "\\b(?:click|tap|open|visit|verify|update|confirm|call|dial|contact)\\b",
+        "\\b(?:click|tap|verify|update|confirm|dial)\\b",
         RegexOption.IGNORE_CASE
     )
     private val credentialRequestPattern = Regex(

@@ -25,6 +25,7 @@ import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.switchmaterial.SwitchMaterial
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -260,6 +261,20 @@ class MainActivity : AppCompatActivity() {
                         .setMessage(message)
                         .setPositiveButton("OK", null)
                         .show()
+                }
+            }
+
+            findViewById<Button>(R.id.btn_run_detection_test)?.setOnClickListener {
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val spamAnalyzer = SpamAnalyzer(applicationContext)
+                    DetectionTestHarness.run(applicationContext, spamAnalyzer, "AFTER_CORROBORATION_FIXES")
+                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Benchmark finished! Check Logcat tag: DETECTION_TEST",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
 

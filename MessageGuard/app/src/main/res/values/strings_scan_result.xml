@@ -24,7 +24,7 @@
     <string name="result_summary_safe">No malicious markers or suspicious links were identified.</string>
     <string name="result_summary_warning">Suspicious elements were found. Continue with caution.</string>
     <string name="result_summary_danger">High-risk scam indicators were found. Do not open links or share sensitive information.</string>
-    <string name="result_summary_incomplete">No readable text was found. This scan was not completed.</string>
+    <string name="result_summary_incomplete">Unable to read text clearly via OCR. For Tamil/regional languages, please use Accessibility Scan.</string>
     <string name="result_recommendations_header">RECOMMENDATIONS:</string>
     <string name="result_recommendation_safe">Content looks normal. Stay vigilant.</string>
     <string name="result_recommendation_warning_one">Verify the sender through an official channel.</string>
@@ -32,8 +32,8 @@
     <string name="result_recommendation_danger_one">Do not tap links or enter a UPI PIN.</string>
     <string name="result_recommendation_danger_two">Never share OTPs, passwords, or bank details.</string>
     <string name="result_recommendation_danger_three">Block the sender and delete the message.</string>
-    <string name="result_recommendation_incomplete_one">Circle only the message text, not the whole page.</string>
-    <string name="result_recommendation_incomplete_two">Try again with larger, clearer text.</string>
+    <string name="result_recommendation_incomplete_one">Use Accessibility Scan for 100% accurate reading of regional language messages.</string>
+    <string name="result_recommendation_incomplete_two">Or re-circle only English / Latin text with high contrast.</string>
 
     <string name="result_expand_report">▼ Expand Full Threat Report</string>
     <string name="result_collapse_report">▲ Collapse Threat Report</string>

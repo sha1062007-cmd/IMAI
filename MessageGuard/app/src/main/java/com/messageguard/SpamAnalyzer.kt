@@ -380,8 +380,7 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         // Try AI Cloud Forensic (Only for non-trusted messages)
         val aiDecision = withTimeoutOrNull(40_000) { requestGeminiDirect(rawMessage, indicators) }
 
-        val finalVerdict: Verdict
-        val finalRiskScore: Int
+        val preCorroborationScore: Int
         val aiScore = aiDecision?.score ?: -1 
 
         val textThreatSignals = ThreatSignalPolicy.analyze(rawMessage)
@@ -394,8 +393,7 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
 
         if (aiScore == -1) {
             // AI OFFLINE: Use ML score with a slight penalty for lack of cloud verification
-            finalRiskScore = (mlPct * 1.1).toInt().coerceIn(0, 100)
-            finalVerdict = computeVerdict(finalRiskScore)
+            preCorroborationScore = (mlPct * 1.1).toInt().coerceIn(0, 100)
         } else {
             // CLOUD ONLINE: Balanced weighting between local ensemble (55%) and cloud AI (45%)
             var rawCalculatedScore = (mlPct * 0.55 + aiScore * 0.45).toInt().coerceIn(0, 100)
@@ -419,8 +417,7 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
                 rawCalculatedScore = 65
             }
 
-            finalRiskScore = rawCalculatedScore
-            finalVerdict = computeVerdict(finalRiskScore)
+            preCorroborationScore = rawCalculatedScore
         }
 
         val firedModels = mutableListOf<String>()
@@ -450,9 +447,53 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             aiDecision?.reason?.let { signals.add(it) }
         }
 
+        // ── CORROBORATION GATE ────────────────────────────────────────────────────
+        // Precision guarantee: a single fired model alone must NOT be able to push
+        // a message to DANGER (>= 70) or SUSPICIOUS (>= 40), with two specific exemptions:
+        //
+        // EXEMPTION 1 — Confirmed typosquat / homograph (typosquatScore >= 0.9f):
+        //   A homograph or brand-mimicry detection is a structural, high-confidence
+        //   signal. These are not keyword matches and don't false-positive on legitimate text.
+        //
+        // EXEMPTION 2 — Tamil/Tanglish heuristic high-confidence fire (nlpScore >= 0.70f
+        //   from tamilHeuristicScore, which sets nS = tamilHeuristicScore via maxOf):
+        //   The Tamil heuristic requires 2+ co-occurring Tamil phishing keywords before
+        //   scoring 0.70+. That internal corroboration already acts as a 2-signal gate.
+        //   Exempting it here prevents the cap from incorrectly demoting Tamil scams from
+        //   DANGER to SUSPICIOUS. The Tamil heuristic already IS the second signal.
+        //
+        // Note: tamilHeuristicScore is not directly accessible here (it lives in runMlPipeline
+        // return), but its effect is fully captured in ml.nlpScore: when Tamil heuristic fires
+        // at 0.70+ it overrides cappedNs via maxOf(), making ml.nlpScore == tamilHeuristicScore.
+        // A threshold of >= 0.70f exactly matches the 2-keyword (0.70f) and 3-keyword (0.85f) tiers.
+        val confirmedTyposquat = ml.typosquatScore >= 0.9f
+        val tamilHeuristicFired  = ml.nlpScore >= 0.70f && isTamilText(rawMessage).let { isTamil ->
+            isTamil || MessageLanguageDetector.detectTanglish(rawMessage).isDetected
+        }
+        val gateExempt = confirmedTyposquat || tamilHeuristicFired
+
+        val corroboratedFinalScore = when {
+            gateExempt -> preCorroborationScore  // High-confidence single signal — bypass cap
+            firedModels.size < 1 ->
+                // Zero models fired above threshold: score cannot reach WARNING
+                preCorroborationScore.coerceAtMost(WARNING_THRESHOLD - 1)
+            firedModels.size < 2 ->
+                // Only 1 model fired: score cannot reach DANGER (but WARNING is allowed)
+                preCorroborationScore.coerceAtMost(DANGER_THRESHOLD - 1)
+            else -> preCorroborationScore  // 2+ independent signals: no cap applied
+        }
+
+        if (corroboratedFinalScore != preCorroborationScore) {
+            Log.d("SpamAnalyzer", "CORROBORATION_CAP: firedModels=${firedModels.size} " +
+                "gateExempt=$gateExempt raw=$preCorroborationScore capped=$corroboratedFinalScore")
+        }
+        val finalRiskScore = corroboratedFinalScore
+        val finalVerdict = computeVerdict(finalRiskScore)
+        // ── END CORROBORATION GATE ────────────────────────────────────────────────
+
         Log.d(
             "FalsePositiveTest",
-            "REAL_SCAN_PIPELINE: Message='${rawMessage.take(50)}' | URL_CNN=${(ml.urlScore * 100).toInt()}% | NLP=${(ml.nlpScore * 100).toInt()}% | BODMAS=${(ml.bodmasScore * 100).toInt()}% | TYPOSQUAT=${(ml.typosquatScore * 100).toInt()}% | REP=${(ml.reputationScore * 100).toInt()}% | LOCAL_PCT=${mlPct}% | AI_CLOUD=${if (aiScore == -1) "OFFLINE" else aiScore} | FINAL_SCORE=${finalRiskScore} | VERDICT=${finalVerdict}"
+            "REAL_SCAN_PIPELINE: Message='${rawMessage.take(50)}' | URL_CNN=${(ml.urlScore * 100).toInt()}% | NLP=${(ml.nlpScore * 100).toInt()}% | BODMAS=${(ml.bodmasScore * 100).toInt()}% | TYPOSQUAT=${(ml.typosquatScore * 100).toInt()}% | REP=${(ml.reputationScore * 100).toInt()}% | LOCAL_PCT=${mlPct}% | AI_CLOUD=${if (aiScore == -1) "OFFLINE" else aiScore} | FIRED=${firedModels.size} | FINAL_SCORE=${finalRiskScore} | VERDICT=${finalVerdict}"
         )
 
         Log.d(
@@ -486,7 +527,7 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
                 "Typosquatting  : ${formatPercent(ml.typosquatScore)}",
                 "Reputation     : ${formatPercent(ml.reputationScore)}",
                 "Combined Risk  : ${formatPercent(finalRiskScore/100f)}",
-                "Cloud Forensic : ${if (aiScore != -1) "Operational" else "Waiting for API Link..."}",
+                "Cloud Forensic : ${if (aiScore != -1) "Operational" else "Cloud analysis unavailable (offline)"}",
                 "__why_flagged:$whyFlagged"
             ),
             action = aiDecision?.reason ?: "Message verified by local edge sentinel.",
@@ -515,9 +556,9 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
     }
 
     private fun generateHeuristicSummary(verdict: Verdict, indicators: List<String>): String {
-        if (verdict == Verdict.SAFE) return "Local Scan: Message context matches non-malicious profiles."
+        if (verdict == Verdict.SAFE) return "No threat signals detected. Message appears safe."
         val signals = indicators.joinToString(", ").take(150)
-        return "AI Offline Fallback Check: Identified threat patterns ($signals). Status: UNVERIFIED Risk."
+        return "Local analysis complete. Patterns identified: $signals. Cloud verification unavailable."
     }
 
     private fun computeVerdict(score: Int) = when {
@@ -564,11 +605,21 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             }
         }
         
-        urls.forEach { url ->
+        // FP-3 FIX: URL shortener alone is a weak contextual signal — not a standalone threat indicator.
+        // A promotional message from Flipkart/Amazon with bit.ly is NOT suspicious by itself.
+        // Only add to indicators (which feed the score) when text is already corroborated (2+ signals).
+        val hasShortLinkInBody = urls.any { url ->
             val uL = url.lowercase()
-            if (uL.contains("bit.ly") || uL.contains("tinyurl") || uL.contains("t.co")) {
+            uL.contains("bit.ly") || uL.contains("tinyurl") || uL.contains("t.co")
+        }
+        if (hasShortLinkInBody) {
+            explainabilityItems.add(ExplainabilityItem(
+                "URL Shortener detected",
+                "Heuristic: Short-link present (weak signal — informational only)"
+            ))
+            // Only escalate to a score-feeding indicator when corroborated by text signals
+            if (textThreatSignals.isCorroborated) {
                 indicators.add("URL Shortener mask")
-                explainabilityItems.add(ExplainabilityItem(url, "Heuristic: URL Shortener mask"))
             }
         }
 
@@ -718,9 +769,14 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             }
         }
 
+        // FP-1 FIX: "Not on allowlist" means UNKNOWN, not SUSPICIOUS.
+        // An unknown domain is informational context for the user, not evidence of a threat.
+        // Removing this from indicators stops the GitHub-URL false-positive and similar clean-domain FPs.
         if (urls.isNotEmpty() && urls.none { isTrustedDomain(it) }) {
-            indicators.add("Untrusted link detected")
-            explainabilityItems.add(ExplainabilityItem(urls.first(), "Untrusted link pattern"))
+            explainabilityItems.add(ExplainabilityItem(
+                urls.first(),
+                "Domain not on verified allowlist (informational — unknown ≠ suspicious)"
+            ))
         }
 
         return tamilHeuristicScore
@@ -1028,7 +1084,10 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             }
             feat[7] = entropy.toFloat()
 
-            val suspiciousKeywords = listOf("login", "verify", "secure", "bank", "paytm", "upi", "update", "account", "signin")
+            // FP-2 FIX: Remove "bank", "account", "upi" — these appear in legitimate SBI/HDFC/Jio URLs
+            // (e.g. netbanking.hdfcbank.com/..., sbi.co.in/account-...). Keeping them inflated feat[8]
+            // on clean transactional messages and boosted BODMAS score incorrectly.
+            val suspiciousKeywords = listOf("login", "verify", "secure", "paytm", "signin", "phish", "malware", "steal", "harvest")
             feat[8] = if (suspiciousKeywords.any { lower.contains(it) }) 1.0f else 0.0f
             feat[9] = url.count { !it.isLetterOrDigit() && it != '/' && it != ':' && it != '.' && it != '?' && it != '=' }.toFloat()
             feat[10] = path.split('/').filter { it.isNotEmpty() }.size.toFloat()

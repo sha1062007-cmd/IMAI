@@ -80,7 +80,10 @@ class EmailAlertManager(private val context: Context) {
 
         val shouldAlert = when (result.verdict) {
             Verdict.DANGER -> prefs.getBoolean(Constants.KEY_EMAIL_ALERT_DANGEROUS, true)
-            Verdict.WARNING -> prefs.getBoolean(Constants.KEY_EMAIL_ALERT_SUSPICIOUS, true)
+            // FP-6 FIX: SUSPICIOUS (WARNING) = "needs user review", not a confirmed threat.
+            // Auto-alerting on every SUSPICIOUS creates alert fatigue and contradicts the
+            // 3-tier classification. Default is now opt-in (false). Users can re-enable in Settings.
+            Verdict.WARNING -> prefs.getBoolean(Constants.KEY_EMAIL_ALERT_SUSPICIOUS, false)
             else -> false
         }
         if (!shouldAlert) return

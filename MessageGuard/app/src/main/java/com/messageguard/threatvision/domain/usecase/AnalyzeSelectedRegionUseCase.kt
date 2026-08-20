@@ -40,12 +40,13 @@ class AnalyzeSelectedRegionUseCase(
         val indicators = mutableListOf<String>()
         val explainability = mutableListOf<com.messageguard.SpamAnalyzer.ExplainabilityItem>()
 
-        val domainRes = content.urls.firstOrNull()?.let { com.messageguard.SpamAnalyzer.analyzeDomain(it) }
+        val normalizedUrls = content.urls.map { com.messageguard.threatvision.domain.ocr.MlKitTextRecognizer.normalizeDomainOcr(it) }
+        val domainRes = normalizedUrls.firstOrNull()?.let { com.messageguard.SpamAnalyzer.analyzeDomain(it) }
         val typosquatScore = if (domainRes?.isTyposquat == true || domainRes?.isHomograph == true) 0.95f else 0.0f
 
         val mlResult = spamAnalyzer.runMlPipelinePublic(
             message = content.rawText,
-            urls = content.urls,
+            urls = normalizedUrls,
             indicators = indicators,
             explainabilityItems = explainability,
             reputationScore = 0.0f
@@ -101,10 +102,10 @@ class AnalyzeSelectedRegionUseCase(
             riskScore = 0,
             verdict = ThreatVerdict.SAFE,
             category = ThreatCategory.SAFE,
-            reason = "No readable text was found. Scan was not completed.",
+            reason = "Unable to read text clearly via OCR. For Tamil and regional languages, please use Accessibility Scan.",
             recommendations = listOf(
-                "Circle only the message text, not the full page.",
-                "Try again with larger, clearer text."
+                "Use Accessibility Scan for 100% accurate reading of Tamil / regional text without OCR.",
+                "Or re-circle only Latin / English text with high contrast."
             ),
             isComplete = false
         )

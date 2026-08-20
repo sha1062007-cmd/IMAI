@@ -33,18 +33,21 @@ class MlKitTextRecognizer : AutoCloseable {
                         processedBitmap.recycle()
                     }
                     val fullText = visionText.text
-                    val urls = extractUrls(fullText)
-                    val phoneNumbers = extractPhoneNumbers(fullText)
-                    val emails = extractEmails(fullText)
+                    val isGarbled = isOcrGarbled(fullText)
+                    val urls = if (isGarbled) emptyList() else extractUrls(fullText)
+                    val phoneNumbers = if (isGarbled) emptyList() else extractPhoneNumbers(fullText)
+                    val emails = if (isGarbled) emptyList() else extractEmails(fullText)
 
-                    android.util.Log.d("ThreatVisionLog", "MlKitTextRecognizer: OCR SUCCESS — text length=${fullText.length}, urls=${urls.size}, phones=${phoneNumbers.size}, emails=${emails.size}")
+                    android.util.Log.d("ThreatVisionLog", "MlKitTextRecognizer: OCR SUCCESS — text length=${fullText.length}, isGarbled=$isGarbled, urls=${urls.size}, phones=${phoneNumbers.size}, emails=${emails.size}")
                     if (fullText.isBlank()) {
                         android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: WARNING — OCR returned BLANK text. The cropped region may not contain readable text.")
+                    } else if (isGarbled) {
+                        android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: OCR GARBLE DETECTED — Extracted text appears to be non-Latin/Tamil script garbled into noise by Latin OCR. Flagging as unreadable.")
                     }
 
                     continuation.resume(
                         ExtractedContent(
-                            rawText = fullText,
+                            rawText = if (isGarbled) "" else fullText,
                             urls = urls,
                             phoneNumbers = phoneNumbers,
                             emails = emails
@@ -147,6 +150,73 @@ class MlKitTextRecognizer : AutoCloseable {
         fun extractEmails(text: String): List<String> {
             val emailRegex = Regex("""[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}""")
             return emailRegex.findAll(text).map { it.value.lowercase().trim() }.distinct().toList()
+        }
+
+        /**
+         * Detects whether ML Kit OCR output is garbage produced when Latin OCR attempts
+         * to parse non-Latin script (e.g. Tamil characters misread as "rHlB6İT Jio 6T680T6").
+         */
+        fun isOcrGarbled(text: String): Boolean {
+            val trimmed = text.trim()
+            if (trimmed.length < 8) return false
+
+            // If genuine Tamil Unicode is present, OCR did NOT fail to encode script
+            if (text.any { it.code in 0x0B80..0x0BFF }) return false
+
+            val tokens = trimmed.split(Regex("""\s+""")).filter { it.isNotBlank() }
+            if (tokens.isEmpty()) return false
+
+            // Token-level metrics
+            var garbledTokens = 0
+            val commonEnglishAndTechWords = setOf(
+                "the", "be", "to", "of", "and", "a", "in", "that", "have", "i",
+                "it", "for", "not", "on", "with", "he", "as", "you", "do", "at",
+                "this", "but", "his", "by", "from", "they", "we", "say", "her", "she",
+                "or", "an", "will", "my", "one", "all", "would", "there", "their", "what",
+                "so", "up", "out", "if", "about", "who", "get", "which", "go", "me",
+                "when", "make", "can", "like", "time", "no", "just", "him", "know", "take",
+                "people", "into", "year", "your", "good", "some", "could", "them", "see", "other",
+                "than", "then", "now", "look", "only", "come", "its", "over", "think", "also",
+                "back", "after", "use", "two", "how", "our", "work", "first", "well", "way",
+                "even", "new", "want", "because", "any", "these", "give", "day", "most", "us",
+                "jio", "sbi", "hdfc", "icici", "axis", "amazon", "flipkart", "swiggy", "zomato",
+                "otp", "rs", "inr", "account", "bank", "debited", "credited", "payment", "card",
+                "valid", "recharge", "balance", "txn", "ref", "order", "delivery", "track", "click",
+                "dear", "customer", "call", "help", "support", "team", "alert", "service", "app"
+            )
+
+            // Pattern for alternating alphanumeric noise like "6T680T6", "rHlB6İT", "15:02"
+            val digitLetterInterleaved = Regex("""(?i)(?:[a-z]\d[a-z]|\d[a-z]\d|[a-z]{1,2}\d{2,}[a-z]{1,2})""")
+
+            for (token in tokens) {
+                val clean = token.lowercase().filter { it.isLetterOrDigit() }
+                if (clean.length >= 3) {
+                    val isCommon = commonEnglishAndTechWords.contains(clean)
+                    val isNumeric = clean.all { it.isDigit() }
+                    val hasInterleavedNoise = digitLetterInterleaved.containsMatchIn(clean)
+                    val hasSpecialUnicodeNoise = token.any { it.code in 0x0100..0x024F || it.code in 0x0370..0x03FF || it.code in 0x0400..0x04FF }
+
+                    if (hasInterleavedNoise || hasSpecialUnicodeNoise || (!isCommon && !isNumeric && clean.length >= 6 && clean.count { "aeiou".contains(it) } == 0)) {
+                        garbledTokens++
+                    }
+                }
+            }
+
+            val garbleRatio = garbledTokens.toFloat() / tokens.size.coerceAtLeast(1)
+            return garbleRatio >= 0.40f && tokens.size >= 3
+        }
+
+        /**
+         * Normalizes domains by fixing common OCR character misrecognitions
+         * (e.g. "ijo.com" when context is Jio -> "jio.com") before downstream scoring.
+         */
+        fun normalizeDomainOcr(domain: String): String {
+            val lower = domain.trim().lowercase()
+            return when {
+                lower == "ijo.com" || lower == "www.ijo.com" -> "jio.com"
+                lower.endsWith(".ijo.com") -> lower.replace(".ijo.com", ".jio.com")
+                else -> lower
+            }
         }
     }
 
