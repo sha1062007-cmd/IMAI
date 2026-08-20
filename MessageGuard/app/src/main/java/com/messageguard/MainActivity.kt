@@ -264,16 +264,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            findViewById<Button>(R.id.btn_run_detection_test)?.setOnClickListener {
-                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    val spamAnalyzer = SpamAnalyzer(applicationContext)
-                    DetectionTestHarness.run(applicationContext, spamAnalyzer, "AFTER_CORROBORATION_FIXES")
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        android.widget.Toast.makeText(
-                            this@MainActivity,
-                            "Benchmark finished! Check Logcat tag: DETECTION_TEST",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
+            val btnRunTestId = resources.getIdentifier("btn_run_detection_test", "id", packageName)
+            if (btnRunTestId != 0) {
+                findViewById<Button>(btnRunTestId)?.setOnClickListener {
+                    lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val spamAnalyzer = SpamAnalyzer(applicationContext)
+                        DetectionTestHarness.run(applicationContext, spamAnalyzer, "AFTER_CORROBORATION_FIXES")
+                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "Benchmark finished! Check Logcat tag: DETECTION_TEST",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
             }

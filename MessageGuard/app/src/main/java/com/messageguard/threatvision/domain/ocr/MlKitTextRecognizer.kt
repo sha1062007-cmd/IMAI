@@ -32,25 +32,32 @@ class MlKitTextRecognizer : AutoCloseable {
                     if (enhanceContrast && processedBitmap != srcBitmap && !processedBitmap.isRecycled) {
                         processedBitmap.recycle()
                     }
-                    val fullText = visionText.text
-                    val isGarbled = isOcrGarbled(fullText)
-                    val urls = if (isGarbled) emptyList() else extractUrls(fullText)
-                    val phoneNumbers = if (isGarbled) emptyList() else extractPhoneNumbers(fullText)
-                    val emails = if (isGarbled) emptyList() else extractEmails(fullText)
+                    val fullText = visionText.text.trim()
+                    val urls = extractUrls(fullText)
+                    val phoneNumbers = extractPhoneNumbers(fullText)
+                    val emails = extractEmails(fullText)
 
-                    android.util.Log.d("ThreatVisionLog", "MlKitTextRecognizer: OCR SUCCESS — text length=${fullText.length}, isGarbled=$isGarbled, urls=${urls.size}, phones=${phoneNumbers.size}, emails=${emails.size}")
+                    val wordCount = fullText.split(Regex("""\s+""")).filter { it.isNotBlank() }.size
+                    val isTooShortFragment = fullText.length < 18 && wordCount < 3 && urls.isEmpty()
+                    val isGarbled = isOcrGarbled(fullText) || isTooShortFragment
+
+                    val effectiveUrls = if (isGarbled) emptyList() else urls.map { normalizeDomainOcr(it) }
+                    val effectivePhones = if (isGarbled) emptyList() else phoneNumbers
+                    val effectiveEmails = if (isGarbled) emptyList() else emails
+
+                    android.util.Log.d("ThreatVisionLog", "MlKitTextRecognizer: OCR SUCCESS — text length=${fullText.length}, words=$wordCount, isGarbled=$isGarbled, isTooShortFragment=$isTooShortFragment, urls=${effectiveUrls.size}, phones=${effectivePhones.size}")
                     if (fullText.isBlank()) {
                         android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: WARNING — OCR returned BLANK text. The cropped region may not contain readable text.")
                     } else if (isGarbled) {
-                        android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: OCR GARBLE DETECTED — Extracted text appears to be non-Latin/Tamil script garbled into noise by Latin OCR. Flagging as unreadable.")
+                        android.util.Log.w("ThreatVisionLog", "MlKitTextRecognizer: OCR SUPPRESSED — Extracted text is either non-Latin/Tamil garble or stray UI fragment ('$fullText'). Returning incomplete.")
                     }
 
                     continuation.resume(
                         ExtractedContent(
                             rawText = if (isGarbled) "" else fullText,
-                            urls = urls,
-                            phoneNumbers = phoneNumbers,
-                            emails = emails
+                            urls = effectiveUrls,
+                            phoneNumbers = effectivePhones,
+                            emails = effectiveEmails
                         )
                     )
                 }
