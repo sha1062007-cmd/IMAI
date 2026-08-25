@@ -18,16 +18,31 @@ class AnalyzeSelectedRegionUseCase(
 ) {
 
     suspend fun execute(croppedBitmap: Bitmap, geminiCloudScore: Int? = null, geminiReason: String? = null): RiskAssessment {
-        // 1. Run ML Kit OCR to extract text & entities
+        // 1. Run QR Detector & ML Kit OCR to extract text, QR codes & entities
+        val qrResult = try {
+            com.messageguard.QrPhishingDetector.scanBitmap(croppedBitmap)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            android.util.Log.w("ThreatVisionLog", "QR Scan exception", e)
+            com.messageguard.QrAnalysisResult()
+        }
+
         val content: ExtractedContent = try {
-            textRecognizer.extractTextFromBitmap(croppedBitmap)
+            val ocrExtracted = textRecognizer.extractTextFromBitmap(croppedBitmap)
+            if (qrResult.qrFound && qrResult.rawPayload.isNotBlank()) {
+                val combinedText = if (ocrExtracted.rawText.isBlank()) qrResult.rawPayload else "${ocrExtracted.rawText}\n[QR Payload: ${qrResult.rawPayload}]"
+                val combinedUrls = (ocrExtracted.urls + qrResult.rawPayload).distinct().filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) || it.startsWith("upi://", ignoreCase = true) }
+                ocrExtracted.copy(rawText = combinedText, urls = combinedUrls)
+            } else {
+                ocrExtracted
+            }
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             android.util.Log.w("ThreatVisionLog", "OCR did not complete; returning an incomplete scan result.", error)
             return unavailableAssessment()
         }
 
-        if (content.rawText.isBlank()) {
+        if (content.rawText.isBlank() && !qrResult.qrFound) {
             return unavailableAssessment()
         }
 
@@ -40,9 +55,14 @@ class AnalyzeSelectedRegionUseCase(
         val indicators = mutableListOf<String>()
         val explainability = mutableListOf<com.messageguard.SpamAnalyzer.ExplainabilityItem>()
 
+        if (qrResult.qrFound) {
+            indicators.add("QR Code Intercept: ${qrResult.threatSummary}")
+            explainability.add(com.messageguard.SpamAnalyzer.ExplainabilityItem(qrResult.rawPayload.take(50), "QR Analysis: ${qrResult.threatSummary}"))
+        }
+
         val normalizedUrls = content.urls.map { com.messageguard.threatvision.domain.ocr.MlKitTextRecognizer.normalizeDomainOcr(it) }
         val domainRes = normalizedUrls.firstOrNull()?.let { com.messageguard.SpamAnalyzer.analyzeDomain(it) }
-        val typosquatScore = if (domainRes?.isTyposquat == true || domainRes?.isHomograph == true) 0.95f else 0.0f
+        val typosquatScore = if (domainRes?.isTyposquat == true || domainRes?.isHomograph == true || qrResult.isTyposquat || qrResult.isHomograph) 0.95f else 0.0f
 
         val mlResult = spamAnalyzer.runMlPipelinePublic(
             message = content.rawText,
