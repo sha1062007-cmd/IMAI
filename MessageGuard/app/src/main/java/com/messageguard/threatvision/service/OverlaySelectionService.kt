@@ -86,6 +86,8 @@ class OverlaySelectionService : Service() {
         val drawingView = DrawingCanvasView(this).apply {
             onSelectionComplete = { bounds, _ ->
                 android.util.Log.d("ThreatVisionLog", "Circle selection complete with bounds: $bounds. isBound=$isBound, isProjectionReady=${projectionService?.isProjectionReady}")
+                // Instantly hide drawing canvas so the drawn green stroke doesn't get captured in the screenshot / OCR
+                visibility = android.view.View.GONE
                 if (isBound && projectionService?.isProjectionReady == true) {
                     android.util.Log.d("ThreatVisionLog", "Projection service ready. Triggering captureAndCropRegion.")
                     projectionService?.captureAndCropRegion(bounds)

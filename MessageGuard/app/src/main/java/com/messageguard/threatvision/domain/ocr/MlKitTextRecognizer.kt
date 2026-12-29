@@ -24,7 +24,13 @@ class MlKitTextRecognizer : AutoCloseable {
     suspend fun extractTextFromBitmap(srcBitmap: Bitmap, enhanceContrast: Boolean = true): ExtractedContent =
         suspendCancellableCoroutine { continuation ->
             android.util.Log.d("ThreatVisionLog", "MlKitTextRecognizer: starting OCR on bitmap (${srcBitmap.width}x${srcBitmap.height}), enhanceContrast=$enhanceContrast")
-            val processedBitmap = if (enhanceContrast) boostContrast(srcBitmap) else srcBitmap
+            var safeBitmap = srcBitmap
+            if (safeBitmap.width < 32 || safeBitmap.height < 32) {
+                val newWidth = maxOf(32, safeBitmap.width)
+                val newHeight = maxOf(32, safeBitmap.height)
+                safeBitmap = Bitmap.createScaledBitmap(safeBitmap, newWidth, newHeight, true)
+            }
+            val processedBitmap = if (enhanceContrast) boostContrast(safeBitmap) else safeBitmap
             val image = InputImage.fromBitmap(processedBitmap, 0)
 
             recognizer.process(image)
@@ -71,11 +77,27 @@ class MlKitTextRecognizer : AutoCloseable {
         }
 
     /**
-     * Contrast boost pre-processor pivoting accurately around midtone (128).
-     * Formula for translate: 128 * (1 - contrast) + brightness
-     * For contrast = 1.3f: translate = 128 * -0.3f = -38.4f
+     * Adaptive contrast boost pre-processor.
+     * Analyzes image histogram to determine optimal contrast and brightness adjustments
+     * rather than using fixed parameters.
      */
     private fun boostContrast(src: Bitmap): Bitmap {
+        // Step 1: Analyze image histogram to determine if enhancement is needed
+        val stats = analyzeImageStats(src)
+        
+        // Step 2: Choose appropriate enhancement based on image quality
+        val contrast = when {
+            stats.contrast < 30 -> 1.5f   // Low contrast image needs more boost
+            stats.contrast < 60 -> 1.3f   // Medium contrast — standard boost
+            else -> 1.1f                  // Already good contrast — minimal boost
+        }
+        
+        val brightness = when {
+            stats.meanBrightness < 80 -> 15f    // Dark image — add brightness
+            stats.meanBrightness > 200 -> -10f  // Very bright — reduce slightly
+            else -> 0f
+        }
+        
         val width = src.width
         val height = src.height
         val dest = Bitmap.createBitmap(width, height, src.config ?: Bitmap.Config.ARGB_8888)
@@ -83,8 +105,7 @@ class MlKitTextRecognizer : AutoCloseable {
         val canvas = Canvas(dest)
         val paint = Paint()
 
-        val contrast = 1.3f
-        val translate = 128f * (1f - contrast) // -38.4f
+        val translate = 128f * (1f - contrast) + brightness
         val colorMatrix = ColorMatrix(
             floatArrayOf(
                 contrast, 0f, 0f, 0f, translate,
@@ -98,6 +119,38 @@ class MlKitTextRecognizer : AutoCloseable {
         canvas.drawBitmap(src, 0f, 0f, paint)
         return dest
     }
+
+    /**
+     * Analyzes basic image statistics to inform preprocessing decisions.
+     */
+    private fun analyzeImageStats(bitmap: Bitmap): ImageStats {
+        var totalBrightness = 0L
+        var minBrightness = 255
+        var maxBrightness = 0
+        val sampleStep = maxOf(1, bitmap.width * bitmap.height / 10000) // Sample for performance
+
+        var pixelCount = 0
+        for (x in 0 until bitmap.width step sampleStep) {
+            for (y in 0 until bitmap.height step sampleStep) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(pixel)
+                val g = android.graphics.Color.green(pixel)
+                val b = android.graphics.Color.blue(pixel)
+                val brightness = (r * 0.299 + g * 0.587 + b * 0.114).toInt()
+                totalBrightness += brightness
+                minBrightness = minOf(minBrightness, brightness)
+                maxBrightness = maxOf(maxBrightness, brightness)
+                pixelCount++
+            }
+        }
+
+        val meanBrightness = if (pixelCount > 0) (totalBrightness / pixelCount).toInt() else 128
+        val contrast = maxBrightness - minBrightness
+
+        return ImageStats(meanBrightness = meanBrightness, contrast = contrast)
+    }
+
+    private data class ImageStats(val meanBrightness: Int, val contrast: Int)
 
     companion object {
 
@@ -139,15 +192,20 @@ class MlKitTextRecognizer : AutoCloseable {
             return text.split(Regex("""\s+"""))
                 .map { it.trimEnd('.', ',', ';', '!', '?', ')', '"', '\'', '•', '-') }
                 .filter { token ->
-                    val cleanToken = token.lowercase().trimStart('(', '"', '\'')
-                    val extension = cleanToken.substringAfterLast('.', "")
-                    val tld = cleanToken.substringBefore('/').substringAfterLast('.', "")
+                    val cleanToken = token.trimStart('(', '"', '\'')
+                    val cleanLower = cleanToken.lowercase()
+                    val extension = cleanLower.substringAfterLast('.', "")
+                    val tld = cleanLower.substringBefore('/').substringAfterLast('.', "")
+
+                    val hasScheme = cleanLower.startsWith("http://") || cleanLower.startsWith("https://")
+                    val isTimeOnly = cleanLower.matches(Regex("""^\d{1,2}:\d{2}(:\d{2})?$"""))
 
                     cleanToken.isNotBlank() &&
                     !cleanToken.contains("@") &&
-                    !cleanToken.contains(":") && // Ignore time strings like 14:02
-                    !isVersionNumber(cleanToken) &&
-                    !COMMON_ABBREVIATIONS.contains(cleanToken) &&
+                    (!cleanToken.contains(":") || hasScheme || cleanToken.matches(Regex(""".*:\d{2,5}(/.*)?"""))) &&
+                    !isTimeOnly &&
+                    !isVersionNumber(cleanLower) &&
+                    !COMMON_ABBREVIATIONS.contains(cleanLower) &&
                     !NON_URL_EXTENSIONS.contains(extension) &&
                     (schemePattern.matches(cleanToken) ||
                      IPV4_PATTERN.matches(cleanToken) ||
@@ -224,12 +282,23 @@ class MlKitTextRecognizer : AutoCloseable {
         /**
          * Normalizes domains by fixing common OCR character misrecognitions
          * (e.g. "ijo.com" when context is Jio -> "jio.com") before downstream scoring.
+         * Maintains both original and normalized versions for confidence tracking.
          */
         fun normalizeDomainOcr(domain: String): String {
             val lower = domain.trim().lowercase()
             return when {
+                // Common OCR misreads: ijo -> jio
                 lower == "ijo.com" || lower == "www.ijo.com" -> "jio.com"
                 lower.endsWith(".ijo.com") -> lower.replace(".ijo.com", ".jio.com")
+                // Common OCR misreads: rn -> m, cl -> d, 0 -> o
+                lower.contains("hdfc") && lower.contains("rn") -> lower.replace("rn", "m")
+                // Common OCR misreads in popular domains
+                lower.startsWith("http") && lower.contains("0") -> {
+                    // Fix digit/letter confusion in known domains
+                    lower.replace("0", "o").replace("1", "l").let { fixed ->
+                        if (fixed != lower) fixed else lower
+                    }
+                }
                 else -> lower
             }
         }

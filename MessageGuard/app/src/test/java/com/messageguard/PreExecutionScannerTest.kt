@@ -576,4 +576,47 @@ class PreExecutionScannerTest {
         assertTrue(result.verdict == ScanVerdict.SAFE || result.verdict == ScanVerdict.SUSPICIOUS)
         assertTrue("Scan must complete", result.scanDurationMs < 5000)
     }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // Real-world false-positive regression (Phase 2): compressed PDFs
+    // Observed on-device: 100KB WhatsApp PDF, entropy 7.67, FlateDecode present
+    // → was SUSPICIOUS 30/100. Must be SAFE.
+    // ──────────────────────────────────────────────────────────────────────────
+
+    private fun buildRealWorldLikePdf(withFlateDecode: Boolean): ByteArray {
+        // ~7.7 entropy body: 220 uniformly-distributed byte values → log2(220) ≈ 7.78
+        val body = ByteArray(8192) { i -> (i % 220).toByte() }
+        val filterText = if (withFlateDecode) "<< /Filter /FlateDecode /Length 8192 >>" else "<< /Length 8192 >>"
+        val content = buildString {
+            append("%PDF-1.7\n")
+            append("1 0 obj\n$filterText\nstream\n")
+            append("%%EOF")
+        }
+        val header = content.toByteArray(Charsets.ISO_8859_1)
+        return header + body
+    }
+
+    @Test
+    fun testCompressedPdfNormalEntropyIsSafe() = runBlocking {
+        // Real-world case: ordinary FlateDecode-compressed PDF, entropy ~7.78 → SAFE, not SUSPICIOUS
+        val bytes = buildRealWorldLikePdf(withFlateDecode = true)
+        val item = makeTestItem(bytes, "test_real_pdf_1", "whatsapp_document.pdf", CaptureSource.USER_OPEN)
+        val result = PreExecutionScanner.scanItem(item)
+        assertTrue("Entropy was ${result.entropy}, expected 7.5–7.9 band", result.entropy > 7.5 && result.entropy < 7.9)
+        assertEquals("Ordinary compressed PDF must be SAFE (was the live false positive)", ScanVerdict.SAFE, result.verdict)
+        val entropyFinding = result.findings.find { it.category == com.messageguard.sandbox.scan.ThreatCategory.HIGH_ENTROPY_PACKED }
+        if (entropyFinding != null) {
+            assertEquals("Compressed-PDF entropy must be informational (sev 1)", 1, entropyFinding.severity)
+            assertTrue(entropyFinding.description.contains("expected for FlateDecode"))
+        }
+    }
+
+    @Test
+    fun testUncompressedHighEntropyPdfStillSuspicious() = runBlocking {
+        // Same entropy band WITHOUT FlateDecode (raw high-entropy blob) → still SUSPICIOUS (sev 3)
+        val bytes = buildRealWorldLikePdf(withFlateDecode = false)
+        val item = makeTestItem(bytes, "test_raw_entropy_1", "packed_blob.pdf", CaptureSource.ACCESSIBILITY_ENGINE)
+        val result = PreExecutionScanner.scanItem(item)
+        assertEquals("High entropy without compression explanation stays SUSPICIOUS", ScanVerdict.SUSPICIOUS, result.verdict)
+    }
 }

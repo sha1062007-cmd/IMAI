@@ -38,6 +38,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // Keep BuildConfig generation enabled to avoid the AGP deprecation warning
+        buildConfig = true
     }
 }
 

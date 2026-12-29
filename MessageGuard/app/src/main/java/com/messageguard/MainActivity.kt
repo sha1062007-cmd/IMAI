@@ -122,6 +122,10 @@ class MainActivity : AppCompatActivity() {
                         android.util.Log.d("ThreatVisionLog", "Protection enabled: FloatingBubbleService active.")
                     }
 
+                    // Sandbox Download Observer & Sweep Worker Activation
+                    com.messageguard.sandbox.trigger.MediaStoreDownloadObserver.register(this)
+                    com.messageguard.sandbox.worker.PeriodicDownloadSweepWorker.schedule(this)
+
                     // Handle Voice Trigger Consent and Activation
                     val prefs = getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
                     val voiceDisclosed = prefs.getBoolean(Constants.KEY_VOICE_PRIVACY_DISCLOSED, false)
@@ -199,6 +203,9 @@ class MainActivity : AppCompatActivity() {
             btnHistory.setOnClickListener {
                 startActivity(Intent(this, HistoryActivity::class.java))
             }
+            findViewById<Button>(R.id.btn_view_scan_reports)?.setOnClickListener {
+                startActivity(Intent(this, com.messageguard.sandbox.ui.ScanReportListActivity::class.java))
+            }
             btnSettings.setOnClickListener {
                 startActivity(Intent(this, SettingsActivity::class.java))
             }
@@ -234,35 +241,7 @@ class MainActivity : AppCompatActivity() {
                 qrPickerLauncher.launch("image/*")
             }
 
-            findViewById<Button>(R.id.btn_scan_installed_apps)?.setOnClickListener {
-                lifecycleScope.launch {
-                    val analyzer = com.messageguard.security.BankAppSecurityAnalyzer(this@MainActivity)
-                    val risks = analyzer.analyzeInstalledPermissionCombos()
-                    val alertable = risks.filter { it.shouldAlertUser }
 
-                    val title = if (alertable.isNotEmpty()) {
-                        "⚠️ ${alertable.size} High Risk Banking Trojan Combo(s)"
-                    } else if (risks.isNotEmpty()) {
-                        "ℹ️ Installed App Audit (${risks.size} Monitored Apps)"
-                    } else {
-                        "✓ Device Clean — No High Risk Combos"
-                    }
-
-                    val message = if (risks.isEmpty()) {
-                        "No installed applications request dangerous OTP/SMS + Overlay + Accessibility permission combinations."
-                    } else {
-                        risks.take(5).joinToString("\n\n") { app ->
-                            "• ${app.appName} (${app.packageName})\n  Risk Score: ${app.riskScore}/100 [${app.riskLevel}]\n  Installer: ${if (app.isSideloaded) "Sideloaded / Non-PlayStore" else "Google Play Store"}\n  Permissions: ${app.dangerousPermissionsFound.joinToString(", ")}"
-                        }
-                    }
-
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
-                        .setTitle(title)
-                        .setMessage(message)
-                        .setPositiveButton("OK", null)
-                        .show()
-                }
-            }
 
             val btnRunTestId = resources.getIdentifier("btn_run_detection_test", "id", packageName)
             if (btnRunTestId != 0) {
@@ -313,6 +292,9 @@ class MainActivity : AppCompatActivity() {
         val prefEnabled = viewModel.isEnabled.value ?: false
         val serviceActuallyRunning = isAccessibilityEnabled() && prefEnabled
         updateProtectionUi(serviceActuallyRunning, tvProtectionStatus, viewPulseDot, viewPulseGlow)
+        if (serviceActuallyRunning) {
+            checkAndRequestBatteryExemption()
+        }
     }
 
     private fun updateProtectionUi(

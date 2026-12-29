@@ -74,6 +74,7 @@ object ExcelExporter {
                 Verdict.DANGER -> dangerStyle
                 Verdict.WARNING -> warningStyle
                 Verdict.SAFE -> safeStyle
+                Verdict.UNCERTAIN -> safeStyle
             }
 
             val cells = listOf(

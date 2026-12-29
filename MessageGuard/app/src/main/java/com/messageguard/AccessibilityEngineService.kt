@@ -66,6 +66,12 @@ class AccessibilityEngineService : AccessibilityService() {
             bankingOverlayDetector.onForegroundPackageChanged(pkg)
         }
 
+        // Additive Hook: WhatsApp Document Download Click Tracker (15s priming signal for File Sandbox)
+        // Strictly isolated and non-intrusive on message extraction logic.
+        if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+            com.messageguard.sandbox.trigger.WhatsAppDownloadActionDetector.onAccessibilityEvent(event)
+        }
+
         val app = SupportedApp.fromPackage(pkg) ?: return
         if (!isAppEnabled(app)) return
         if (!prefs.getBoolean(Constants.KEY_SERVICE_ENABLED, true)) return
@@ -91,11 +97,18 @@ class AccessibilityEngineService : AccessibilityService() {
             scope.launch {
                 try {
                     // 2. BACKGROUND PROCESSING: Run the heavy ML/AI pipeline
+                    val (sender, subject, body) = if (app == SupportedApp.GMAIL) {
+                        val emailFields = com.messageguard.email.EmailHeaderExtractor.extractFromNode(rootInActiveWindow)
+                        Triple(emailFields.sender, emailFields.subject, emailFields.body)
+                    } else {
+                        Triple(parseSender(extracted), parseSubject(extracted), parseBody(extracted))
+                    }
+
                     val outcome = spamAnalyzer.analyze(
                         appSource = app.displayName,
-                        sender = parseSender(extracted),
-                        subject = parseSubject(extracted),
-                        messageBody = parseBody(extracted)
+                        sender = sender,
+                        subject = subject,
+                        messageBody = body
                     )
                     
                     val logAll = prefs.getBoolean(Constants.KEY_LOG_ALL_SCANS, false)
@@ -180,8 +193,6 @@ class AccessibilityEngineService : AccessibilityService() {
         }
     }
 
-    private var lastExtractedText: String = ""
-
     private fun parseSender(text: String) = text.lines().filter { it.isNotBlank() }.firstOrNull() ?: "Unknown"
     private fun parseSubject(text: String) = text.lines().filter { it.isNotBlank() }.getOrNull(1) ?: ""
     private fun parseBody(text: String): String {
@@ -200,6 +211,8 @@ class AccessibilityEngineService : AccessibilityService() {
 
     private fun isAppEnabled(app: SupportedApp) = prefs.getBoolean(when (app) {
         SupportedApp.GMAIL -> Constants.KEY_MONITOR_GMAIL
+        SupportedApp.OUTLOOK -> Constants.KEY_MONITOR_GMAIL
+        SupportedApp.YAHOO -> Constants.KEY_MONITOR_GMAIL
         SupportedApp.WHATSAPP -> Constants.KEY_MONITOR_WHATSAPP
         SupportedApp.TELEGRAM -> Constants.KEY_MONITOR_TELEGRAM
         SupportedApp.SMS -> Constants.KEY_MONITOR_SMS

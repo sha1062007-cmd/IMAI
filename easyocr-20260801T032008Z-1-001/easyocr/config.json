@@ -1,0 +1,14 @@
+{
+    "model_name": "EasyOCR English Reader",
+    "languages": [
+        "en"
+    ],
+    "model_storage_directory": "D:\\thread app\\APPKPR\\models\\easyocr",
+    "is_gpu_enabled": false,
+    "test_run_results": [
+        {
+            "text": "Threat Vision OCR Active",
+            "confidence": 0.5329698436741432
+        }
+    ]
+}

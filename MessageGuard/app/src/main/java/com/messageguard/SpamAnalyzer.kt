@@ -31,7 +31,9 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         val bodmasScore: Float, 
         val typosquatScore: Float,
         val reputationScore: Float,
-        val finalScore: Float
+        val finalScore: Float,
+        val modelDisagreement: Float = 0f,
+        val uncertaintyReason: String? = null
     )
     
     data class ClaudeDecision(val verdict: Verdict, val reason: String, val summary: String, val score: Int)
@@ -46,14 +48,22 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
     
     // ONNX Model sessions:
     // 1. url_detector.onnx (Tabular XGBoost URL classification)
+    // 2. calibrated_voting_0..2.onnx (Calibrated Voting Ensemble)
+    // 3. full_bodmas.onnx (BODMAS structural anomaly model)
     private var urlSession: OrtSession? = null
     private var urlInputName: String? = null
+    private var votingSessions: List<Pair<OrtSession, String>> = emptyList()
+    private var bodmasSession: OrtSession? = null
+    private var bodmasInputName: String? = null
     private val urlLock = Any()
     private val urlSessionLock = Any()
+    private val votingLock = Any()
+    private val bodmasLock = Any()
 
     // TFLite NLP model — custom-trained text_nlp_model.tflite (432KB, 96.5% acc, 34.8K messages)
     private var nlpInterpreter: Interpreter? = null
     private var nlpVocab: Map<String, Int> = emptyMap()
+    private var assetWhitelist: Set<String> = emptySet()
     private val nlpLock = Any()
 
     // Do not attach an HTTP body logger here: Gemini requests contain user message text and
@@ -307,7 +317,10 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             Log.e("SpamAnalyzer", "Failed to init OrtEnvironment: ${e.message}")
         }
 
-        // Load ONNX session for URL scoring
+        // Load ONNX sessions:
+        // 1. url_detector.onnx (Tabular XGBoost URL classification)
+        // 2. calibrated_voting_0/1/2.onnx (Calibrated Multi-Model Ensemble)
+        // 3. full_bodmas.onnx (BODMAS structural anomaly model)
         if (ortEnvironment != null) {
             try {
                 val urlBytes = loadAssetBytes(appContext, "url_detector.onnx")
@@ -316,6 +329,26 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             } catch (e: Exception) {
                 Log.w("SpamAnalyzer", "url_detector.onnx not loaded (${e.message}) — URL ONNX scoring disabled, TFLite fallback active.")
             }
+
+            votingSessions = (0..2).mapNotNull { idx ->
+                try {
+                    val bytes = loadAssetBytes(appContext, "calibrated_voting_$idx.onnx")
+                    val session = ortEnvironment!!.createSession(bytes, OrtSession.SessionOptions())
+                    val inputName = session.inputNames.firstOrNull() ?: "float_input"
+                    Pair(session, inputName)
+                } catch (e: Exception) {
+                    Log.w("SpamAnalyzer", "calibrated_voting_$idx.onnx not loaded (${e.message})")
+                    null
+                }
+            }
+
+            try {
+                val bodmasBytes = loadAssetBytes(appContext, "full_bodmas.onnx")
+                bodmasSession = ortEnvironment!!.createSession(bodmasBytes, OrtSession.SessionOptions())
+                bodmasInputName = bodmasSession?.inputNames?.firstOrNull()
+            } catch (e: Exception) {
+                Log.w("SpamAnalyzer", "full_bodmas.onnx not loaded: ${e.message}")
+            }
         }
 
         try {
@@ -323,10 +356,19 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         } catch (e: Exception) {
             Log.e("SpamAnalyzer", "Failed to init NLP TF-IDF vocab: ${e.message}")
         }
+        try {
+            assetWhitelist = loadWhitelist(appContext)
+        } catch (e: Exception) {
+            Log.e("SpamAnalyzer", "Failed to init whitelist: ${e.message}")
+        }
     }
 
     suspend fun analyze(
-        appSource: String, sender: String, subject: String, messageBody: String
+        appSource: String,
+        sender: String,
+        subject: String,
+        messageBody: String,
+        emailParseResult: com.messageguard.email.EmailParseResult? = null
     ): AnalysisOutcome = withContext(Dispatchers.IO) {
 
         val rawMessage = listOf(subject, messageBody)
@@ -357,11 +399,12 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         val reputationScore = if (pastScans.isEmpty()) {
             0.0f
         } else {
-            val threatSum = pastScans.sumOf {
-                when (it.verdict) {
+            val threatSum = pastScans.sumOf { scan ->
+                when (scan.verdict) {
                     Verdict.DANGER -> 1.0
                     Verdict.WARNING -> 0.5
                     Verdict.SAFE -> 0.0
+                    Verdict.UNCERTAIN -> 0.0
                 }
             }
             (threatSum / pastScans.size).toFloat().coerceIn(0f, 1f)
@@ -377,11 +420,38 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         val ml = runMlPipeline(rawMessage, urls, indicators, explainabilityList, reputationScore)
         val mlPct = (ml.finalScore * 100).toInt().coerceIn(0, 100)
 
-        // Try AI Cloud Forensic (Only for non-trusted messages)
-        val aiDecision = withTimeoutOrNull(40_000) { requestGeminiDirect(rawMessage, indicators) }
+        // MODEL DISAGREEMENT LOGGING:
+        // Log when models strongly disagree — this is critical for error analysis.
+        if (ml.modelDisagreement > 0.30f) {
+            Log.w("SpamAnalyzer", "MODEL_DISAGREEMENT: URL=${(ml.urlScore*100).toInt()}% NLP=${(ml.nlpScore*100).toInt()}% " +
+                "BODMAS=${(ml.bodmasScore*100).toInt()}% TYPO=${(ml.typosquatScore*100).toInt()}% " +
+                "DISAGREEMENT=${"%.2f".format(ml.modelDisagreement)} UNCERTAINTY=${ml.uncertaintyReason ?: "none"}")
+            ModelDisagreementLogger.logDisagreement(
+                mlScore = mlPct,
+                urlScore = ml.urlScore,
+                nlpScore = ml.nlpScore,
+                bodmasScore = ml.bodmasScore,
+                typosquatScore = ml.typosquatScore,
+                reputationScore = reputationScore,
+                disagreement = ml.modelDisagreement,
+                uncertaintyReason = ml.uncertaintyReason,
+                finalVerdict = Verdict.SAFE // Will be updated after final verdict
+            )
+        }
+
+        // Disagreement-Resolver Pattern (Modified):
+        // Cloud AI is now always invoked if available to prevent "OFFLINE" status
+        // and unwarranted offline penalties that push warnings to danger.
+        val aiDecision = withTimeoutOrNull(5_000) { requestGeminiDirect(rawMessage, indicators) }
 
         val preCorroborationScore: Int
         val aiScore = aiDecision?.score ?: -1 
+
+        // Log agreement telemetry for evaluation
+        if (aiScore != -1) {
+            val agreementDiff = Math.abs(mlPct - aiScore)
+            Log.i("SpamAnalyzer", "DISAGREEMENT_TELEMETRY: localML=$mlPct% aiCloud=$aiScore% diff=$agreementDiff pts. Indicators=${indicators.size}")
+        }
 
         val textThreatSignals = ThreatSignalPolicy.analyze(rawMessage)
         val localEvidenceClearlyClean = mlPct < 35 && !textThreatSignals.isCorroborated &&
@@ -420,6 +490,69 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             preCorroborationScore = rawCalculatedScore
         }
 
+        // Email Header Authentication Integration (PS106)
+        val headerAuthRisk = if (emailParseResult != null && emailParseResult.headersAvailable) {
+            com.messageguard.email.EmailParser.computeHeaderAuthRisk(
+                emailParseResult.spfResult,
+                emailParseResult.dkimResult,
+                emailParseResult.dmarcResult
+            )
+        } else 0f
+
+        val becMismatch = if (emailParseResult != null && emailParseResult.headersAvailable) {
+            com.messageguard.email.EmailParser.detectFromReplyToMismatch(
+                emailParseResult.from,
+                emailParseResult.replyTo,
+                emailParseResult.returnPath
+            )
+        } else false
+
+        if (headerAuthRisk > 0.3f) {
+            indicators.add("Email Authentication Failure (SPF/DKIM/DMARC)")
+            explainabilityList.add(
+                ExplainabilityItem("Authentication-Results", "Cryptographic failure: SPF=${emailParseResult?.spfResult}, DKIM=${emailParseResult?.dkimResult}, DMARC=${emailParseResult?.dmarcResult}")
+            )
+        }
+        if (becMismatch) {
+            indicators.add("BEC / Domain Mismatch (From vs Reply-To)")
+            explainabilityList.add(
+                ExplainabilityItem("Header Alignment", "From domain differs from Reply-To/Return-Path (Impersonation risk)")
+            )
+        }
+
+        // IP Geolocation & Infrastructure Attribution Integration (PS106 Signal 6)
+        val originatingIp = emailParseResult?.receivedChain?.mapNotNull { it.extractedIp }?.firstOrNull()
+        val geoLookup = originatingIp?.let { ip ->
+            try {
+                com.messageguard.email.GeoLocationService.lookupIp(ip)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val ipInfraRisk = com.messageguard.email.GeoLocationService.computeIpInfraRisk(geoLookup)
+        val geoSummary = geoLookup?.let {
+            if (it.isSuccess) "${it.city ?: "Unknown City"}, ${it.country ?: "Unknown Country"} (${it.isp ?: "Unknown ISP"})"
+            else "Unavailable (${it.failureReason ?: "Unknown"})"
+        } ?: ""
+
+        if (ipInfraRisk > 0.3f) {
+            indicators.add("High-Risk Relay Infrastructure (${geoLookup?.isp ?: "Datacenter/VPN"})")
+            explainabilityList.add(
+                ExplainabilityItem(
+                    "Observed Infrastructure",
+                    "${com.messageguard.email.GeoLocationService.ATTRIBUTION_LABEL}: $geoSummary. Risk factor: ${(ipInfraRisk * 100).toInt()}%"
+                )
+            )
+        }
+
+        // Adjust preCorroborationScore with header auth risk and IP infrastructure risk
+        val adjustedPreScore = if (emailParseResult != null && emailParseResult.headersAvailable) {
+            val authDelta = (headerAuthRisk * 30).toInt() + (if (becMismatch) 25 else 0) + (ipInfraRisk * 20).toInt()
+            (preCorroborationScore + authDelta).coerceIn(0, 100)
+        } else {
+            preCorroborationScore
+        }
+
         val firedModels = mutableListOf<String>()
         val signals = mutableListOf<String>()
         if (ml.nlpScore > 0.80f) {
@@ -445,6 +578,14 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         if (aiScore >= 40) {
             firedModels.add("Cloud AI")
             aiDecision?.reason?.let { signals.add(it) }
+        }
+        if (headerAuthRisk >= 0.40f || becMismatch) {
+            firedModels.add("Header Auth Sentinel")
+            signals.add(if (becMismatch) "BEC Domain Spoofing" else "SPF/DKIM/DMARC cryptographic failure")
+        }
+        if (ipInfraRisk >= 0.35f) {
+            firedModels.add("Infrastructure Geo Sentinel")
+            signals.add("High-risk infrastructure: $geoSummary")
         }
 
         // ── CORROBORATION GATE ────────────────────────────────────────────────────
@@ -473,19 +614,19 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         val gateExempt = confirmedTyposquat || tamilHeuristicFired
 
         val corroboratedFinalScore = when {
-            gateExempt -> preCorroborationScore  // High-confidence single signal — bypass cap
+            gateExempt -> adjustedPreScore  // High-confidence single signal — bypass cap
             firedModels.size < 1 ->
                 // Zero models fired above threshold: score cannot reach WARNING
-                preCorroborationScore.coerceAtMost(WARNING_THRESHOLD - 1)
+                adjustedPreScore.coerceAtMost(WARNING_THRESHOLD - 1)
             firedModels.size < 2 ->
                 // Only 1 model fired: score cannot reach DANGER (but WARNING is allowed)
-                preCorroborationScore.coerceAtMost(DANGER_THRESHOLD - 1)
-            else -> preCorroborationScore  // 2+ independent signals: no cap applied
+                adjustedPreScore.coerceAtMost(DANGER_THRESHOLD - 1)
+            else -> adjustedPreScore  // 2+ independent signals: no cap applied
         }
 
-        if (corroboratedFinalScore != preCorroborationScore) {
+        if (corroboratedFinalScore != adjustedPreScore) {
             Log.d("SpamAnalyzer", "CORROBORATION_CAP: firedModels=${firedModels.size} " +
-                "gateExempt=$gateExempt raw=$preCorroborationScore capped=$corroboratedFinalScore")
+                "gateExempt=$gateExempt raw=$adjustedPreScore capped=$corroboratedFinalScore")
         }
         val finalRiskScore = corroboratedFinalScore
         val finalVerdict = computeVerdict(finalRiskScore)
@@ -528,6 +669,8 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
                 "Reputation     : ${formatPercent(ml.reputationScore)}",
                 "Combined Risk  : ${formatPercent(finalRiskScore/100f)}",
                 "Cloud Forensic : ${if (aiScore != -1) "Operational" else "Cloud analysis unavailable (offline)"}",
+                "Disagreement   : ${"%.2f".format(ml.modelDisagreement)}",
+                "Infrastructure : ${if (geoSummary.isNotBlank()) geoSummary else "No external relay detected"}",
                 "__why_flagged:$whyFlagged"
             ),
             action = aiDecision?.reason ?: "Message verified by local edge sentinel.",
@@ -537,7 +680,17 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             flaggedUrls = urls.joinToString("\n"),
             explainabilityJson = explainabilityJson,
             typosquatFlag = ml.typosquatScore > 0.5f,
-            senderReputationScore = ml.reputationScore
+            senderReputationScore = ml.reputationScore,
+            uncertaintyReason = ml.uncertaintyReason,
+            modelDisagreementScore = ml.modelDisagreement,
+            headersAvailable = emailParseResult?.headersAvailable ?: false,
+            spfResult = emailParseResult?.spfResult?.name ?: "UNKNOWN",
+            dkimResult = emailParseResult?.dkimResult?.name ?: "UNKNOWN",
+            dmarcResult = emailParseResult?.dmarcResult?.name ?: "UNKNOWN",
+            observedIps = emailParseResult?.receivedChain?.mapNotNull { it.extractedIp }?.joinToString(",") ?: "",
+            geolocations = geoSummary,
+            relayHopCount = emailParseResult?.receivedChain?.size ?: 0,
+            forensicCaseId = "CASE-" + java.util.UUID.randomUUID().toString().take(8).uppercase()
         )
 
         if (finalVerdict != Verdict.SAFE) {
@@ -676,7 +829,36 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         val totalWeights = (wUrl + wNlp + wBodmas + wTypo + wRep).coerceAtLeast(0.01f)
         val ensemble = (rawWeightedSum / totalWeights).coerceIn(0f, 1f)
 
-        return MlResult(urlScore = uS, nlpScore = nS, bodmasScore = adjustedBs, typosquatScore = tS, reputationScore = reputationScore, finalScore = ensemble)
+        // MODEL DISAGREEMENT CALCULATION:
+        // When models strongly disagree (e.g., NLP=0.9 but URL=0.1), the result is uncertain.
+        // Disagreement = standard deviation of active model scores (normalized 0-1).
+        val activeScores = mutableListOf(uS, nS, adjustedBs, tS, reputationScore)
+            .filter { it > 0f } // Only consider models that actually scored
+        val disagreement = if (activeScores.size >= 2) {
+            val mean = activeScores.average().toFloat()
+            val variance = activeScores.map { (it - mean) * (it - mean) }.average().toFloat()
+            kotlin.math.sqrt(variance.toDouble()).toFloat()
+        } else 0f
+
+        // UNCERTAINTY DETECTION:
+        // When models disagree strongly AND no single model has high confidence,
+        // the pipeline cannot make a reliable decision.
+        val uncertaintyReason = when {
+            disagreement > 0.35f && (activeScores.maxOrNull() ?: 0f) < 0.70f ->
+                "Model disagreement (std=${"%.2f".format(disagreement)}): models produce conflicting signals with no dominant consensus"
+            disagreement > 0.40f ->
+                "Severe model disagreement (std=${"%.2f".format(disagreement)}): reliable classification not possible"
+            urls.isNotEmpty() && uS < 0.10f && nS > 0.70f && tS < 0.10f && adjustedBs < 0.10f ->
+                "Text-only threat signal without corroborating URL evidence: NLP flagged but URL models see no structural anomaly"
+            else -> null
+        }
+
+        return MlResult(
+            urlScore = uS, nlpScore = nS, bodmasScore = adjustedBs,
+            typosquatScore = tS, reputationScore = reputationScore,
+            finalScore = ensemble, modelDisagreement = disagreement,
+            uncertaintyReason = uncertaintyReason
+        )
     }
 
     private fun addHeuristicSignals(
@@ -767,6 +949,36 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             } else if (count >= 2) {
                 tamilHeuristicScore = 0.70f
             }
+        } else if (MessageLanguageDetector.detectHinglish(message)) {
+            val hinglishScamTriggers = mapOf(
+                "bank" to "Hinglish Heuristic: Bank reference",
+                "khata" to "Hinglish Heuristic: Account alert",
+                "account" to "Hinglish Heuristic: Account alert",
+                "paisa" to "Hinglish Heuristic: Money / payment request",
+                "rupaye" to "Hinglish Heuristic: Money / payment request",
+                "turant" to "Hinglish Heuristic: Immediate action demand",
+                "jaldi" to "Hinglish Heuristic: Immediate action demand",
+                "block" to "Hinglish Heuristic: Account blocked alarm",
+                "verify" to "Hinglish Heuristic: Verification request",
+                "otp" to "Hinglish Heuristic: OTP data request",
+                "pin" to "Hinglish Heuristic: Credential / PIN request",
+                "password" to "Hinglish Heuristic: Credential / Password request",
+                "inaam" to "Hinglish Heuristic: Lottery / Prize lure",
+                "aadhaar" to "Hinglish Heuristic: Identity data request"
+            )
+            var count = 0
+            for ((trigger, reason) in hinglishScamTriggers) {
+                if (lower.contains(trigger)) {
+                    count++
+                    indicators.add(reason)
+                    explainabilityItems.add(ExplainabilityItem(trigger, reason))
+                }
+            }
+            if (count >= 3) {
+                tamilHeuristicScore = 0.85f
+            } else if (count >= 2) {
+                tamilHeuristicScore = 0.70f
+            }
         }
 
         // FP-1 FIX: "Not on allowlist" means UNKNOWN, not SUSPICIOUS.
@@ -792,7 +1004,8 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             "axisbank.com", "internshala.com"
         )
         val host = extractDomain(url)
-        return safeHosts.any { host == it || host.endsWith(".$it") }
+        return safeHosts.any { host == it || host.endsWith(".$it") } ||
+               assetWhitelist.any { host == it || host.endsWith(".$it") }
     }
 
     suspend fun requestGeminiDirectPublic(msg: String, mlIndicators: List<String>): ClaudeDecision? =
@@ -1035,8 +1248,10 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             android.util.Log.d("FalsePositiveTest", "NLP_TFLITE_SCORE: msg='${message.take(40)}' prob=$prob")
             prob
         } catch (e: Exception) {
-            Log.e("SpamAnalyzer", "TFLite NLP run failed", e)
-            0f
+            Log.e("SpamAnalyzer", "CRITICAL: TFLite NLP inference failure — entering degraded/inconclusive state", e)
+            indicators.add("Degraded Engine: NLP inference exception")
+            explainabilityItems.add(ExplainabilityItem(message.take(40) + "...", "NLP Model Error: Inference failed (${e.javaClass.simpleName})"))
+            0.50f // Non-zero degraded uncertainty score prevents false-safe malware bypass
         }
     }
 
@@ -1095,28 +1310,93 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
             val isIpPattern = Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$")
             feat[11] = if (isIpPattern.matches(host)) 1.0f else 0.0f
 
-            val suspiciousTlds = listOf(".xyz", ".top", ".club", ".info", ".win", ".bid", ".icu", ".loan")
+            val suspiciousTlds = listOf(
+                ".xyz", ".top", ".club", ".info", ".win", ".bid", ".icu", ".loan",
+                ".site", ".online", ".live", ".click", ".download", ".racing",
+                ".science", ".party", ".gq", ".cf", ".ga", ".ml", ".tk"
+            )
             feat[12] = if (suspiciousTlds.any { host.endsWith(it) }) 1.0f else 0.0f
             feat[13] = query.length.toFloat()
 
             var score = 0f
             try {
                 OnnxTensor.createTensor(env, arrayOf(feat)).use { t ->
+                    val candidateScores = mutableListOf<Float>()
+
+                    // 1. Primary url_detector.onnx model
                     synchronized(urlSessionLock) {
                         session.run(mapOf(input to t)).use { res ->
-                            // XGBoost ONNX output format is a FloatArray of probabilities [P_safe, P_danger]
-                            // or a label + dictionary map
                             val outputVal = res[1].value
                             if (outputVal is List<*>) {
                                 val map = outputVal.firstOrNull() as? Map<*, *>
-                                score = (map?.get(1L) as? Number)?.toFloat()
-                                    ?: (map?.get(1) as? Number)?.toFloat() ?: 0f
+                                val s = (map?.get(1L) as? Number)?.toFloat()
+                                    ?: (map?.get(1) as? Number)?.toFloat()
+                                if (s != null) candidateScores.add(s)
                             }
                         }
                     }
+
+                    // 2. Calibrated Voting Ensemble models (calibrated_voting_0, 1, 2)
+                    if (votingSessions.isNotEmpty()) {
+                        val votingFeat = FloatArray(37)
+                        System.arraycopy(feat, 0, votingFeat, 0, feat.size)
+                        OnnxTensor.createTensor(env, arrayOf(votingFeat)).use { vT ->
+                            synchronized(votingLock) {
+                                for ((vSession, vInput) in votingSessions) {
+                                    try {
+                                        vSession.run(mapOf(vInput to vT)).use { res ->
+                                            val outputVal = res[1].value
+                                            if (outputVal is List<*>) {
+                                                val map = outputVal.firstOrNull() as? Map<*, *>
+                                                val s = (map?.get(1L) as? Number)?.toFloat()
+                                                    ?: (map?.get(1) as? Number)?.toFloat()
+                                                if (s != null) candidateScores.add(s)
+                                            }
+                                        }
+                                    } catch (ve: Exception) {
+                                        Log.w("SpamAnalyzer", "Voting model step failed", ve)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Full BODMAS Model (full_bodmas.onnx)
+                    val bSession = bodmasSession
+                    val bInput = bodmasInputName
+                    if (bSession != null && bInput != null) {
+                        val bodmasFeat = FloatArray(2381)
+                        System.arraycopy(feat, 0, bodmasFeat, 0, feat.size)
+                        OnnxTensor.createTensor(env, arrayOf(bodmasFeat)).use { bT ->
+                            synchronized(bodmasLock) {
+                                try {
+                                    bSession.run(mapOf(bInput to bT)).use { res ->
+                                        val outputVal = res[1].value
+                                        if (outputVal is List<*>) {
+                                            val map = outputVal.firstOrNull() as? Map<*, *>
+                                            val s = (map?.get(1L) as? Number)?.toFloat()
+                                                ?: (map?.get(1) as? Number)?.toFloat()
+                                            if (s != null) candidateScores.add(s)
+                                        }
+                                    }
+                                } catch (be: Exception) {
+                                    Log.w("SpamAnalyzer", "BODMAS model step failed", be)
+                                }
+                            }
+                        }
+                    }
+
+                    score = if (candidateScores.isNotEmpty()) {
+                        candidateScores.average().toFloat()
+                    } else {
+                        0f
+                    }
                 }
             } catch (e: Exception) {
-                Log.e("SpamAnalyzer", "ONNX run failed for URL: $url", e)
+                Log.e("SpamAnalyzer", "CRITICAL: ONNX run failed for URL: $url — entering degraded/inconclusive state", e)
+                indicators.add("Degraded Engine: URL ONNX inference exception")
+                explainabilityItems.add(ExplainabilityItem(url, "URL Model Error: Inference failed (${e.javaClass.simpleName})"))
+                score = 0.50f // Non-zero degraded uncertainty score prevents false-safe malware bypass
             }
             maxScore = maxOf(maxScore, score)
         }
@@ -1141,6 +1421,22 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         }
     }
 
+    private fun loadWhitelist(context: Context): Set<String> {
+        return try {
+            val json = context.assets.open("whitelist.json").bufferedReader().use { it.readText() }
+            val array = org.json.JSONArray(json)
+            val set = HashSet<String>(array.length())
+            for (i in 0 until array.length()) {
+                set.add(array.getString(i).trim().lowercase())
+            }
+            Log.d("SpamAnalyzer", "Whitelist loaded: ${set.size} domains")
+            set
+        } catch (e: Exception) {
+            Log.e("SpamAnalyzer", "Failed to load whitelist.json: ${e.message}")
+            emptySet()
+        }
+    }
+
     private fun isGenericUi(text: String): Boolean = listOf("media grid", "see full report", "metadata:").any { text.lowercase().contains(it) }
     
 
@@ -1158,6 +1454,8 @@ class SpamAnalyzer(context: Context) : AutoCloseable {
         urlInterpreter?.close()
         nlpInterpreter?.close()
         urlSession?.close()
+        bodmasSession?.close()
+        votingSessions.forEach { runCatching { it.first.close() } }
         ortEnvironment?.close()
         runCatching { geminiClient.dispatcher.executorService.shutdown() }
     }

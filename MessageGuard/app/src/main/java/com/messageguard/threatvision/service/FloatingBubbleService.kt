@@ -76,6 +76,11 @@ class FloatingBubbleService : Service() {
         startForegroundServiceNotification()
         setupFloatingBubble()
         setupVoiceCallbacks()
+
+        // Long-lived Registration: MediaStoreDownloadObserver & Fallback Sweep Worker tied to Service lifecycle
+        com.messageguard.sandbox.trigger.MediaStoreDownloadObserver.register(this)
+        com.messageguard.sandbox.worker.PeriodicDownloadSweepWorker.schedule(this)
+
         // Always-on wake-word listening is DISABLED (architecturally broken on Android).
         // Voice entry point is Push-to-Talk only (bubble tap → startListeningForCommand).
     }
@@ -553,6 +558,7 @@ class FloatingBubbleService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         VoiceCommandManager.getInstance(this).shutdown()
+        com.messageguard.sandbox.trigger.MediaStoreDownloadObserver.unregister(this)
         if (bubbleView != null) {
             try {
                 windowManager.removeView(bubbleView)

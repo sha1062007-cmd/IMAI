@@ -7,10 +7,12 @@ import androidx.room.TypeConverters
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
-enum class Verdict { SAFE, WARNING, DANGER }
+enum class Verdict { SAFE, WARNING, DANGER, UNCERTAIN }
 
 enum class SupportedApp(val packageName: String, val displayName: String) {
     GMAIL("com.google.android.gm", "Gmail"),
+    OUTLOOK("com.microsoft.office.outlook", "Outlook"),
+    YAHOO("com.yahoo.mobile.client.android.mail", "Yahoo Mail"),
     WHATSAPP("com.whatsapp", "WhatsApp"),
     TELEGRAM("org.telegram.messenger", "Telegram"),
     SMS("com.android.mms", "SMS"),
@@ -20,6 +22,12 @@ enum class SupportedApp(val packageName: String, val displayName: String) {
         fun fromPackage(pkg: String): SupportedApp? {
             if (pkg == "com.google.android.apps.messaging" || pkg == "com.android.mms" || pkg == "com.samsung.android.messaging") {
                 return SMS
+            }
+            if (pkg.contains("outlook", ignoreCase = true)) {
+                return OUTLOOK
+            }
+            if (pkg.contains("yahoo", ignoreCase = true)) {
+                return YAHOO
             }
             return values().find { it.packageName == pkg }
         }
@@ -66,5 +74,19 @@ data class AnalysisResult(
     val flaggedUrls: String = "",
     val explainabilityJson: String = "",
     val typosquatFlag: Boolean = false,
-    val senderReputationScore: Float = 0.0f
+    val senderReputationScore: Float = 0.0f,
+
+    // Model disagreement tracking — when models disagree, the uncertaintyReason explains why
+    val uncertaintyReason: String? = null,
+    val modelDisagreementScore: Float = 0.0f,
+
+    // PS106 Forensic & Email Authentication metadata
+    val headersAvailable: Boolean = false,
+    val spfResult: String = "UNKNOWN",
+    val dkimResult: String = "UNKNOWN",
+    val dmarcResult: String = "UNKNOWN",
+    val observedIps: String = "",
+    val geolocations: String = "",
+    val relayHopCount: Int = 0,
+    val forensicCaseId: String = ""
 ) : java.io.Serializable

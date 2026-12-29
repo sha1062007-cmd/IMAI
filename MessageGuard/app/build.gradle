@@ -29,7 +29,7 @@ android {
         buildConfigField "String", "ALERT_FROM", "\"${localProps.getProperty('ALERT_FROM', '')}\""
         buildConfigField "String", "RESEND_API_KEY", "\"${localProps.getProperty('RESEND_API_KEY', '')}\""
 
-
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Prevent AAPT from compressing binary ML assets (important for mmap loading)

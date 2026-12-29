@@ -10,6 +10,13 @@ import java.util.concurrent.TimeUnit
 
 class InvalidApiKeyException : Exception("Invalid API key — check Settings")
 
+/**
+ * Dedicated standalone verification engine used specifically by [SettingsActivity]
+ * to test and validate custom Gemini API keys entered by the user.
+ *
+ * Production real-time inference and hybrid edge-cloud scoring pipelines
+ * route through [SpamAnalyzer.requestGeminiDirect].
+ */
 class AIAnalysisEngine(private val apiKey: String) {
     private val gson = Gson()
     private val client = OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS).build()

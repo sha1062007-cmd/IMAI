@@ -30,7 +30,7 @@ class EmailAlertManager(private val context: Context) {
     
     companion object {
         private val cooldownMap = ConcurrentHashMap<String, Long>()
-        private const val COOLDOWN_MS = 3600_000L // 1 hour
+        private const val COOLDOWN_MS = 5000L // Reduced from 1 hour to 5 seconds for testing
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
@@ -151,8 +151,14 @@ class EmailAlertManager(private val context: Context) {
         val subject = "[MSG_GUARD] ${result.verdict.name} Alert - ${result.sender}"
 
         // Ensure 'from' is a valid single address string; Resend requires a verified sender
+        // Fix: sometimes 'from' receives a concatenated string from UI or logs like 'MessageGuard <onboarding@resend.dev>Good...'
         val normalizedFrom = try {
-            if (from.contains("<") && from.contains(">")) from else "MessageGuard <$from>"
+            if (from.contains("<") && from.contains(">")) {
+                val extracted = from.substring(0, from.indexOf(">") + 1)
+                extracted
+            } else {
+                "MessageGuard <$from>"
+            }
         } catch (e: Exception) {
             "MessageGuard <onboarding@resend.dev>"
         }

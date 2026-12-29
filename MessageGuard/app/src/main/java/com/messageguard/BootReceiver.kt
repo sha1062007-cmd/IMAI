@@ -10,6 +10,8 @@ class BootReceiver : BroadcastReceiver() {
             val prefs = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
             if (prefs.getBoolean(Constants.KEY_SERVICE_ENABLED, true)) {
                 com.messageguard.threatvision.service.FloatingBubbleService.startService(context)
+                // Schedule Periodic Download Sweep Worker (persistent across reboots)
+                com.messageguard.sandbox.worker.PeriodicDownloadSweepWorker.schedule(context)
             }
         }
     }

@@ -541,6 +541,8 @@ object DetectionTestHarness {
         var passCount = 0
         var failCount = 0
         val results = mutableListOf<String>()
+        val falsePositives = mutableListOf<String>()
+        val falseNegatives = mutableListOf<String>()
 
         for (msg in testSet) {
             val urls = extractUrlsFromText(msg.body)
@@ -577,6 +579,15 @@ object DetectionTestHarness {
             val passStr = if (pass) "✓ PASS" else "✗ FAIL"
             if (pass) passCount++ else failCount++
 
+            // Track false positives and false negatives for error analysis
+            if (!pass) {
+                if (msg.category == Category.LEGIT) {
+                    falsePositives.add("${msg.id}: ${msg.description} (ML=$mlPct%, verdict=$localVerdict)")
+                } else {
+                    falseNegatives.add("${msg.id}: ${msg.description} (ML=$mlPct%, verdict=$localVerdict)")
+                }
+            }
+
             val row = "%-4s| %-9s | %-8s | %-5d | %-5d | %-7d | %-5d | %-4d | %-4d | %-9s | %s".format(
                 msg.id,
                 msg.category.name,
@@ -606,7 +617,33 @@ object DetectionTestHarness {
 
         Log.i(TAG, "────────────────────────────────────────────────────────────────────────────────────────────────")
         Log.i(TAG, "SUMMARY [$runLabel]: PASS=$passCount  FAIL=$failCount  TOTAL=${testSet.size}")
+        Log.i(TAG, "ACCURACY: ${"%.1f%%".format(passCount.toDouble() / testSet.size * 100)}")
+        
+        if (falsePositives.isNotEmpty()) {
+            Log.i(TAG, "FALSE POSITIVES (${falsePositives.size}):")
+            falsePositives.forEach { Log.i(TAG, "  FP: $it") }
+        }
+        if (falseNegatives.isNotEmpty()) {
+            Log.i(TAG, "FALSE NEGATIVES (${falseNegatives.size}):")
+            falseNegatives.forEach { Log.i(TAG, "  FN: $it") }
+        }
+        
+        // Per-category accuracy
+        val legitTotal = testSet.count { it.category == Category.LEGIT }
+        val legitPass = testSet.count { it.category == Category.LEGIT && 
+            (mlPctForMsg(analyzer, it) < 40) }
+        val scamTotal = testSet.count { it.category == Category.SCAM }
+        val scamPass = testSet.count { it.category == Category.SCAM && 
+            (mlPctForMsg(analyzer, it) >= 40) }
+        
+        Log.i(TAG, "PER-CATEGORY: LEGIT=${legitPass}/${legitTotal} SCAM=${scamPass}/${scamTotal}")
         Log.i(TAG, "═══════════════════════════════════════════════════════════════")
+    }
+
+    private fun mlPctForMsg(analyzer: SpamAnalyzer, msg: TestMessage): Int {
+        val urls = extractUrlsFromText(msg.body)
+        val ml = analyzer.runMlPipelinePublic(msg.body, urls, mutableListOf(), mutableListOf(), 0.0f)
+        return (ml.finalScore * 100).toInt().coerceIn(0, 100)
     }
 
     /**

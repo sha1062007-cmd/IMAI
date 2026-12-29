@@ -59,8 +59,10 @@ class OverlayManager(private val context: Context) {
     }
 
     fun showDetectingState() {
+        if (!android.provider.Settings.canDrawOverlays(context)) return
         if (isOverlaySuppressed() || isOverlayShowing) return
         handler.post {
+            if (!android.provider.Settings.canDrawOverlays(context)) return@post
             isOverlayShowing = true
             removeOverlaySynchronous()
             isExpanded = false
@@ -79,8 +81,9 @@ class OverlayManager(private val context: Context) {
                 overlayView = view
                 view.startAnimation(enterAnimation)
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("OverlayManager", "Failed to add overlay window (permission or token invalid): ${e.message}")
                 isOverlayShowing = false
+                overlayView = null
             }
         }
     }
@@ -234,6 +237,7 @@ class OverlayManager(private val context: Context) {
     }
 
     fun showResult(result: AnalysisResult) {
+        if (!android.provider.Settings.canDrawOverlays(context)) return
         if (isOverlaySuppressed() || isOverlayShowing) return
         if (overlayView == null) {
             showDetectingState()
@@ -340,12 +344,14 @@ class OverlayManager(private val context: Context) {
         Verdict.DANGER  -> Color.parseColor("#FF5252")
         Verdict.WARNING -> Color.parseColor("#FFC400")
         Verdict.SAFE    -> Color.parseColor("#00E676")
+        Verdict.UNCERTAIN -> Color.parseColor("#9E9E9E")
     }
 
     private fun overlayTitleFor(verdict: Verdict) = when (verdict) {
         Verdict.DANGER  -> "⚠  HIGH RISK DETECTED"
         Verdict.WARNING -> "⚡  SUSPICIOUS ACTIVITY"
         Verdict.SAFE    -> "✓  MESSAGE VERIFIED SAFE"
+        Verdict.UNCERTAIN -> "?  UNABLE TO CONFIRM"
     }
 
     // Returns a drawable res ID so the obsidian border glow is preserved
@@ -353,6 +359,7 @@ class OverlayManager(private val context: Context) {
         Verdict.DANGER  -> R.drawable.bg_overlay_danger
         Verdict.WARNING -> R.drawable.bg_overlay_warning
         Verdict.SAFE    -> R.drawable.bg_overlay_safe
+        Verdict.UNCERTAIN -> R.drawable.bg_overlay_warning
     }
 
     private fun scheduleDismiss(delayMs: Long) {

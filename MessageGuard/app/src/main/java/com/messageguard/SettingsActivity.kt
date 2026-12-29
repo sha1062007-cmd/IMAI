@@ -172,7 +172,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         etApiKey.setText(prefs.getString(Constants.KEY_API_KEY, ""))
-        tvResult.text = "Models active: URL CNN + BODMAS Neural Search"
+        tvResult.text = "Models active: URL CNN + NLP TFLite + XGBoost/BODMAS Ensemble"
         tvResult.setTextColor(Color.DKGRAY)
         cbGmail.isChecked = prefs.getBoolean(Constants.KEY_MONITOR_GMAIL, true)
         cbWhatsapp.isChecked = prefs.getBoolean(Constants.KEY_MONITOR_WHATSAPP, true)

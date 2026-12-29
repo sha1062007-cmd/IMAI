@@ -51,6 +51,7 @@ class HistoryAdapter(
             Verdict.SAFE -> R.drawable.bg_emerald_glass_card
             Verdict.WARNING -> R.drawable.bg_amber_glass_card
             Verdict.DANGER -> R.drawable.bg_ruby_glass_card
+            Verdict.UNCERTAIN -> R.drawable.bg_amber_glass_card
         }
         holder.container.setBackgroundResource(containerBg)
 
@@ -58,6 +59,7 @@ class HistoryAdapter(
             Verdict.SAFE -> Color.parseColor("#00E676")
             Verdict.WARNING -> Color.parseColor("#FFC400")
             Verdict.DANGER -> Color.parseColor("#FF1744")
+            Verdict.UNCERTAIN -> Color.parseColor("#9E9E9E")
         }
         holder.tvVerdict.setTextColor(color)
         holder.itemView.setOnClickListener { onClick(result) }

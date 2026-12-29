@@ -1,0 +1,25 @@
+﻿{
+  "manifest_version": 3,
+  "name": "MessageGuard — Threat Vision Email Sentinel",
+  "version": "1.0.0",
+  "description": "AI-Powered Threat Detection, GeoLocation & Forensic Intelligence for Webmail (PS106)",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://mail.google.com/*",
+    "https://outlook.live.com/*",
+    "http://127.0.0.1:8000/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mail.google.com/*",
+        "https://outlook.live.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

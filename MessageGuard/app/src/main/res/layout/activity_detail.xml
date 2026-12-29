@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#f8f9fa">
+    android:background="#0B0E14">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -16,31 +16,36 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            app:strokeWidth="0dp">
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#2A3547"
+            app:strokeWidth="1dp"
+            app:cardBackgroundColor="#161F30">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="18dp">
 
                 <TextView
                     android:id="@+id/tv_detail_verdict"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textSize="24sp"
+                    android:textSize="22sp"
                     android:textStyle="bold"
+                    android:letterSpacing="0.03"
                     android:layout_marginBottom="8dp"/>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Overall Risk Index"
-                    android:textSize="12sp"
-                    android:textColor="#757575"
-                    android:layout_marginBottom="4dp"/>
+                    android:text="OVERALL RISK INDEX"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.08"
+                    android:textColor="#8F9CAE"
+                    android:layout_marginBottom="6dp"/>
 
                 <ProgressBar
                     android:id="@+id/progress_detail_risk"
@@ -57,9 +62,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            app:strokeWidth="0dp">
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#2A3547"
+            app:strokeWidth="1dp"
+            app:cardBackgroundColor="#161F30">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -73,6 +80,7 @@
                     android:text="Intelligence Signal Breakdown"
                     android:textSize="14sp"
                     android:textStyle="bold"
+                    android:textColor="#F8FAFC"
                     android:layout_marginBottom="12dp"/>
 
                 <!-- ML Score -->
@@ -84,11 +92,11 @@
                     android:layout_marginBottom="12dp">
 
                     <TextView
-                        android:layout_width="100dp"
+                        android:layout_width="120dp"
                         android:layout_height="wrap_content"
                         android:text="Local ML Classifier"
                         android:textSize="12sp"
-                        android:textColor="#424242"/>
+                        android:textColor="#94A3B8"/>
 
                     <ProgressBar
                         android:id="@+id/progress_detail_ml"
@@ -116,11 +124,11 @@
                     android:gravity="center_vertical">
 
                     <TextView
-                        android:layout_width="100dp"
+                        android:layout_width="120dp"
                         android:layout_height="wrap_content"
                         android:text="Cloud AI Sentinel"
                         android:textSize="12sp"
-                        android:textColor="#424242"/>
+                        android:textColor="#94A3B8"/>
 
                     <ProgressBar
                         android:id="@+id/progress_detail_ai"
@@ -147,9 +155,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            app:strokeWidth="0dp">
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#2A3547"
+            app:strokeWidth="1dp"
+            app:cardBackgroundColor="#161F30">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -163,6 +173,7 @@
                     android:text="Analyzed Message Snippet"
                     android:textSize="14sp"
                     android:textStyle="bold"
+                    android:textColor="#F8FAFC"
                     android:layout_marginBottom="8dp"/>
 
                 <TextView
@@ -171,8 +182,8 @@
                     android:layout_height="wrap_content"
                     android:textSize="14sp"
                     android:lineSpacingExtra="4dp"
-                    android:textColor="#212121"
-                    android:background="#f5f5f5"
+                    android:textColor="#FFFFFF"
+                    android:background="#0D1626"
                     android:padding="12dp"
                     android:layout_marginBottom="12dp"/>
 
@@ -183,7 +194,7 @@
                     android:text="Explainability Highlight Legend:"
                     android:textSize="11sp"
                     android:textStyle="bold"
-                    android:textColor="#616161"
+                    android:textColor="#8F9CAE"
                     android:layout_marginBottom="6dp"/>
 
                 <LinearLayout
@@ -203,7 +214,7 @@
                         android:layout_height="wrap_content"
                         android:text="Red: Danger Keywords / Shortener Links"
                         android:textSize="11sp"
-                        android:textColor="#757575"/>
+                        android:textColor="#94A3B8"/>
                 </LinearLayout>
 
                 <LinearLayout
@@ -223,7 +234,7 @@
                         android:layout_height="wrap_content"
                         android:text="Yellow: Suspicious Patterns (URLs)"
                         android:textSize="11sp"
-                        android:textColor="#757575"/>
+                        android:textColor="#94A3B8"/>
                 </LinearLayout>
 
                 <LinearLayout
@@ -242,7 +253,7 @@
                         android:layout_height="wrap_content"
                         android:text="Cyan: Model Vocabulary Match"
                         android:textSize="11sp"
-                        android:textColor="#757575"/>
+                        android:textColor="#94A3B8"/>
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -252,9 +263,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            app:strokeWidth="0dp">
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#2A3547"
+            app:strokeWidth="1dp"
+            app:cardBackgroundColor="#161F30">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -268,6 +281,7 @@
                     android:text="Forensic Summary"
                     android:textSize="14sp"
                     android:textStyle="bold"
+                    android:textColor="#F8FAFC"
                     android:layout_marginBottom="8dp"/>
 
                 <TextView
@@ -275,7 +289,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="#333333"
+                    android:textColor="#E2E8F0"
                     android:layout_marginBottom="16dp"/>
 
                 <TextView
@@ -284,6 +298,7 @@
                     android:text="Red Flags"
                     android:textSize="14sp"
                     android:textStyle="bold"
+                    android:textColor="#F8FAFC"
                     android:layout_marginBottom="8dp"/>
 
                 <TextView
@@ -291,7 +306,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="#C62828"
+                    android:textColor="#FF5252"
                     android:layout_marginBottom="16dp"/>
 
                 <TextView
@@ -299,6 +314,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
+                    android:textColor="#CBD5E1"
                     android:layout_marginBottom="8dp"/>
 
                 <TextView
@@ -307,6 +323,7 @@
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
                     android:textStyle="bold"
+                    android:textColor="#00E5FF"
                     android:layout_marginBottom="8dp"/>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -315,10 +332,12 @@
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="24dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            app:strokeWidth="0dp">
+            android:layout_marginBottom="16dp"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#2A3547"
+            app:strokeWidth="1dp"
+            app:cardBackgroundColor="#161F30">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -331,7 +350,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="#5f6368"
+                    android:textColor="#94A3B8"
                     android:layout_marginBottom="4dp"/>
 
                 <TextView
@@ -339,7 +358,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="#5f6368"
+                    android:textColor="#94A3B8"
                     android:layout_marginBottom="4dp"/>
 
                 <TextView
@@ -347,7 +366,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="#5f6368"
+                    android:textColor="#94A3B8"
                     android:layout_marginBottom="4dp"/>
 
                 <TextView
@@ -355,21 +374,21 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textSize="13sp"
-                    android:textColor="#5f6368"/>
+                    android:textColor="#94A3B8"/>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 2.4 FEEDBACK CARD -->
+        <!-- PS106 FORENSIC & LOCATION ACTIONS -->
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/card_feedback"
+            android:id="@+id/card_forensic_actions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="3dp"
-            app:strokeColor="#1A00E5FF"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#2A3547"
             app:strokeWidth="1dp"
-            app:cardBackgroundColor="#161B22">
+            app:cardBackgroundColor="#161F30">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -377,163 +396,54 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- Section header -->
                 <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="WAS THIS VERDICT CORRECT?"
-                    android:textSize="10sp"
-                    android:textColor="#607D8B"
-                    android:letterSpacing="0.08"
-                    android:layout_marginBottom="12dp"/>
-
-                <!-- STATE A: active feedback form -->
-                <LinearLayout
-                    android:id="@+id/layout_feedback_active"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="visible">
-
-                    <!-- Toggle row: Correct / Wrong -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:layout_marginBottom="12dp">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_feedback_correct"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1"
-                            android:layout_marginEnd="8dp"
-                            android:text="✓  Correct"
-                            android:textSize="12sp"
-                            android:textColor="#00E676"
-                            app:backgroundTint="#1A00E676"
-                            app:strokeColor="#2200E676"
-                            app:strokeWidth="1dp"
-                            app:cornerRadius="8dp"
-                            android:stateListAnimator="@null"/>
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_feedback_wrong"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1"
-                            android:text="✗  Wrong"
-                            android:textSize="12sp"
-                            android:textColor="#FF5252"
-                            app:backgroundTint="#1AFF5252"
-                            app:strokeColor="#22FF5252"
-                            app:strokeWidth="1dp"
-                            app:cornerRadius="8dp"
-                            android:stateListAnimator="@null"/>
-                    </LinearLayout>
-
-                    <!-- Sub-form: shown only after tapping Wrong -->
-                    <LinearLayout
-                        android:id="@+id/layout_false_report"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone">
-
-                        <TextView
-                            android:id="@+id/tv_false_report_label"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:textSize="11sp"
-                            android:textColor="#FF5252"
-                            android:letterSpacing="0.03"
-                            android:layout_marginBottom="8dp"/>
-
-                        <com.google.android.material.textfield.TextInputLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:hint="What tipped you off? (optional)"
-                            android:layout_marginBottom="10dp"
-                            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.Dense"
-                            app:boxStrokeColor="#33607D8B"
-                            app:hintTextColor="#607D8B">
-
-                            <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/et_feedback_note"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:textColor="#E0E0E0"
-                                android:textColorHint="#607D8B"
-                                android:inputType="textCapSentences"
-                                android:maxLines="2"/>
-                        </com.google.android.material.textfield.TextInputLayout>
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_submit_feedback"
-                            android:layout_width="match_parent"
-                            android:layout_height="40dp"
-                            android:text="SUBMIT REPORT"
-                            android:textSize="11sp"
-                            android:textColor="#FFC400"
-                            app:backgroundTint="#1AFFC400"
-                            app:strokeColor="#22FFC400"
-                            app:strokeWidth="1dp"
-                            app:cornerRadius="8dp"
-                            android:letterSpacing="0.05"
-                            android:stateListAnimator="@null"/>
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- STATE B: confirmation chip (collapsed, tappable to expand) -->
-                <TextView
-                    android:id="@+id/tv_feedback_confirmed"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Feedback recorded ✓  (tap to view)"
-                    android:textSize="12sp"
-                    android:textColor="#00E676"
-                    android:background="#1A00E676"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp"
-                    android:visibility="gone"/>
+                    android:text="THREAT INVESTIGATION &amp; ATTRIBUTION"
+                    android:textColor="#00E5FF"
+                    android:letterSpacing="0.05"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="12dp"/>
 
-                <!-- STATE C: read-only submitted feedback view -->
                 <LinearLayout
-                    android:id="@+id/layout_feedback_readonly"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                    android:orientation="horizontal">
 
-                    <TextView
-                        android:id="@+id/tv_readonly_type"
-                        android:layout_width="match_parent"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_view_forensic_map"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp"
-                        android:textColor="#B0BEC5"
-                        android:layout_marginBottom="4dp"/>
+                        android:layout_weight="1"
+                        android:text="View Map"
+                        android:layout_marginEnd="8dp"
+                        app:icon="@android:drawable/ic_dialog_map"/>
 
-                    <TextView
-                        android:id="@+id/tv_readonly_note"
-                        android:layout_width="match_parent"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_export_forensic_report"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:textSize="11sp"
-                        android:textStyle="italic"
-                        android:textColor="#607D8B"
-                        android:visibility="gone"/>
-
-                    <TextView
-                        android:id="@+id/tv_collapse_hint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="(tap to collapse)"
-                        android:textSize="10sp"
-                        android:textColor="#37474F"
-                        android:layout_marginTop="6dp"/>
+                        android:layout_weight="1"
+                        android:text="Export PDF"
+                        app:icon="@android:drawable/ic_menu_save"/>
                 </LinearLayout>
-
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+
+
+                <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_open_gmail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Open in Gmail"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:backgroundTint="#00E5FF"
+            android:textColor="#0B0E14"
+            android:visibility="gone"
+            android:layout_marginBottom="8dp"/>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_delete_detail"
@@ -545,4 +455,6 @@
 
     </LinearLayout>
 </ScrollView>
+
+
 

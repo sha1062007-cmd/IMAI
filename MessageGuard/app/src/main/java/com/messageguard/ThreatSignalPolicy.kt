@@ -44,9 +44,26 @@ object ThreatSignalPolicy {
             "(?:your\\s+)?(?:otp|one[- ]time password|pin|password|cvv|bank details|card details)\\b",
         RegexOption.IGNORE_CASE
     )
+    /**
+     * Safety advice patterns that EXCLUDE a message from being flagged as credential request.
+     * These are legitimate messages that tell users NOT to share their OTP/PIN.
+     */
     private val credentialSafetyAdvicePattern = Regex(
-        "\\b(?:do not|don't|never)\\s+(?:share|enter|provide|submit|send|reply(?:\\s+with)?)\\s+" +
+        "\\b(?:do not|don't|never|neverse|should not|shouldn't)\\s+(?:share|enter|provide|submit|send|reply(?:\\s+with)?)\\s+" +
             "(?:your\\s+)?(?:otp|one[- ]time password|pin|password|cvv|bank details|card details)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Additional safety patterns: messages that are clearly informational, not phishing.
+     * These patterns indicate the message is providing information or asking the user
+     * to protect themselves, not requesting credentials.
+     */
+    private val informationalPatterns = Regex(
+        "\\b(?:if not initiated by you|call \\d+|visit (?:our |the )?(?:branch|office|website)|" +
+            "for (?:help|assistance|support) (?:call|visit|contact)|" +
+            "do not share (?:this|your) (?:otp|code|pin|password)|" +
+            "valid for \\d+ (?:minutes?|mins?)|expires? (?:in|on|at))\\b",
         RegexOption.IGNORE_CASE
     )
     private val moneyLurePattern = Regex(
@@ -62,7 +79,8 @@ object ThreatSignalPolicy {
 
     fun analyze(text: String): TextThreatSignals {
         val hasCredentialRequest = credentialRequestPattern.containsMatchIn(text) &&
-            !credentialSafetyAdvicePattern.containsMatchIn(text)
+            !credentialSafetyAdvicePattern.containsMatchIn(text) &&
+            !informationalPatterns.containsMatchIn(text)
 
         return TextThreatSignals(
             hasUrgency = urgencyPattern.containsMatchIn(text),

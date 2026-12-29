@@ -49,11 +49,69 @@ object MessageLanguageDetector {
         "paruthiveeran", "latcham", "laksham", "roobai", "aayiram"
     )
 
+    private val hinglishPhrases = mapOf(
+        "aapka bank account" to Regex("\\b(?:aapka|apka|tumhara)\\s+(?:bank|khata|account)\\b"),
+        "block ho jayega" to Regex("\\b(?:block|band|suspend)\\s+(?:ho\\s+jayega|hoga|kar\\s+diya)\\b"),
+        "turant verify karein" to Regex("\\b(?:turant|jaldi|abhi)\\s+(?:verify|update|karein|karo)\\b"),
+        "otp share mat karein" to Regex("\\b(?:otp|pin|password)\\s+(?:bhejo|share\\s+karein|batao)\\b"),
+        "paisa jeeta hai" to Regex("\\b(?:paisa|inaam|lottery|rupaye)\\s+(?:jeeta|mila|khatam)\\b")
+    )
+
+    private val hinglishWords = setOf(
+        "khata", "paisa", "rupaye", "turant", "jaldi", "karein", "bhejo",
+        "inaam", "shulk", "aadhaar"
+    )
+
+    /**
+     * Minimum Viable Stopgap:
+     * 1. Normalizes input by collapsing repeated characters ("paannungaaa" -> "pannunga"),
+     *    removing adversarial intra-word spacing ("o t p" -> "otp", "v a n g i" -> "vangi"),
+     *    and mapping common leetspeak substitutions (0->o, 1->i, @->a, 5->s, 3->e).
+     * 2. Uses Levenshtein distance (edit distance <= 1 for short, <= 2 for long tokens)
+     *    to match romanized scam indicators against variations.
+     *
+     * NOTE: This is a heuristic stopgap. Full semantic generalization requires an on-device
+     * multilingual transformer / LSTM model trained on romanized Indic scam corpora.
+     */
+    fun normalizeAdversarialText(input: String): String {
+        var text = input.lowercase(Locale.ROOT)
+        // 1. Leetspeak mapping
+        text = text.replace('0', 'o')
+            .replace('1', 'i')
+            .replace('!', 'i')
+            .replace('@', 'a')
+            .replace('3', 'e')
+            .replace('5', 's')
+            .replace('$', 's')
+            .replace('7', 't')
+
+        // 2. Collapse single character spacing ("o t p" -> "otp", "b a n k" -> "bank")
+        val deSpaced = text.replace(Regex("""\b([a-z])\s+([a-z])\s+([a-z])\s+([a-z])\b"""), "$1$2$3$4")
+            .replace(Regex("""\b([a-z])\s+([a-z])\s+([a-z])\b"""), "$1$2$3")
+            .replace(Regex("""\b([a-z])\s+([a-z])\b"""), "$1$2")
+
+        // 3. Collapse 3+ character repetitions ("paaannungaaa" -> "paannungaa")
+        return deSpaced.replace(Regex("""([a-z])\1{2,}"""), "$1$1")
+    }
+
+    private fun fuzzyMatch(token: String, target: String): Boolean {
+        if (token == target) return true
+        val maxDist = if (target.length <= 4) 1 else 2
+        if (Math.abs(token.length - target.length) > maxDist) return false
+        return SpamAnalyzer.levenshteinDistance(token, target) <= maxDist
+    }
+
     fun containsTamilScript(text: String): Boolean =
         text.any { it.code in 0x0B80..0x0BFF }
 
+    fun containsDevanagariScript(text: String): Boolean =
+        text.any { it.code in 0x0900..0x097F }
+
+    fun containsTeluguScript(text: String): Boolean =
+        text.any { it.code in 0x0C00..0x0C7F }
+
     fun detectTanglish(text: String): TanglishDetection {
-        val normalized = text.lowercase(Locale.ROOT)
+        val normalized = normalizeAdversarialText(text)
         val matches = linkedSetOf<String>()
 
         tanglishPhrases.forEach { (name, pattern) ->
@@ -64,10 +122,41 @@ object MessageLanguageDetector {
             .findAll(normalized)
             .map { it.value }
             .toSet()
-        tanglishWords.filterTo(matches) { it in tokens }
+
+        for (token in tokens) {
+            for (target in tanglishWords) {
+                if (fuzzyMatch(token, target)) {
+                    matches.add(target)
+                    break
+                }
+            }
+        }
 
         return TanglishDetection(matches)
     }
+
+    fun detectHinglish(text: String): Boolean {
+        val normalized = normalizeAdversarialText(text)
+        var count = 0
+        hinglishPhrases.forEach { (_, pattern) ->
+            if (pattern.containsMatchIn(normalized)) count++
+        }
+        val tokens = Regex("[a-z]+").findAll(normalized).map { it.value }.toSet()
+        var wordMatches = 0
+        for (token in tokens) {
+            for (target in hinglishWords) {
+                if (fuzzyMatch(token, target)) {
+                    wordMatches++
+                    break
+                }
+            }
+        }
+        return count >= 1 || wordMatches >= 2
+    }
+
+    fun isRegionalLanguage(text: String): Boolean =
+        containsTamilScript(text) || containsDevanagariScript(text) || containsTeluguScript(text) ||
+        detectTanglish(text).isDetected || detectHinglish(text)
 
     fun shouldUseTamil(text: String): Boolean =
         containsTamilScript(text) || detectTanglish(text).isDetected

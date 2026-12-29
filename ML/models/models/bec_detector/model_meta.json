@@ -1,0 +1,39 @@
+{
+  "model_type": "XGBClassifier",
+  "best_params": {
+    "subsample": 0.8,
+    "scale_pos_weight": 5,
+    "n_estimators": 200,
+    "max_depth": 7,
+    "learning_rate": 0.1
+  },
+  "feature_names": [
+    "urgency_count",
+    "urgency_density",
+    "financial_count",
+    "financial_density",
+    "executive_ref_count",
+    "payment_pattern_count",
+    "domain_suspicious",
+    "all_caps_ratio",
+    "exclamation_count",
+    "question_count",
+    "avg_sentence_len",
+    "sentence_count",
+    "imperative_count",
+    "person_ratio",
+    "time_ref_count",
+    "has_amount",
+    "amount_count",
+    "text_length",
+    "word_count",
+    "subject_length",
+    "subject_word_count"
+  ],
+  "n_features": 21,
+  "trained_at": "2026-09-07T04:43:30.622800",
+  "train_size": 65847,
+  "test_size": 16462,
+  "bec_train_count": 3196,
+  "bec_test_count": 799
+}

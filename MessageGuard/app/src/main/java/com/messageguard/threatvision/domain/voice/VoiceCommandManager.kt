@@ -64,18 +64,19 @@ class VoiceCommandManager private constructor(private val context: Context) : Te
         private val mainHandler = Handler(Looper.getMainLooper())
 
         private val FULL_SCREEN_KEYWORDS = listOf(
-            "page", "screen", "all", "entire", "full", "scan this screen", "analyze this page",
+            "page", "screen", "all", "entire", "full", "full screen", "scan screen", "scan this screen", "analyze this page", "scan page", "screenshot",
             "பக்கத்தை", "பக்கம்", "முழு", "திரை", "திரையை"
         )
         private val SELECTION_KEYWORDS = listOf(
             "this", "circle", "select", "selection", "region", "scan this message", "check this message", "is this message safe",
-            "இதை", "வட்டம்", "வட்டத்தை", "தேர்வு"
+            "scan", "check", "detect", "analyze", "test", "scam", "is this scam", "phishing", "fraud", "threat",
+            "இதை", "வட்டம்", "வட்டத்தை", "தேர்வு", "சோதனை"
         )
         private val TOGGLE_ON_KEYWORDS = listOf(
-            "turn on", "enable", "start threat vision", "turn on threat vision", "activate threat vision"
+            "turn on", "enable", "start", "start threat vision", "turn on threat vision", "activate threat vision", "on"
         )
         private val TOGGLE_OFF_KEYWORDS = listOf(
-            "turn off", "disable", "stop threat vision", "turn off threat vision", "deactivate threat vision"
+            "turn off", "disable", "stop", "stop threat vision", "turn off threat vision", "deactivate threat vision", "off"
         )
 
         @Volatile
@@ -137,7 +138,18 @@ class VoiceCommandManager private constructor(private val context: Context) : Te
                     }
 
                     override fun onError(error: Int) {
-                        reportRecognitionFailure("SpeechRecognizer error=$error")
+                        val msg = when (error) {
+                            SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
+                            SpeechRecognizer.ERROR_CLIENT -> "Speech recognition client error"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error for voice recognition"
+                            SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that, please try again"
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Voice recognizer is busy, please try again"
+                            SpeechRecognizer.ERROR_SERVER -> "Voice server error"
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected"
+                            else -> "Recognition error ($error)"
+                        }
+                        reportRecognitionFailure(msg)
                     }
 
                     override fun onResults(results: Bundle?) {
@@ -195,7 +207,7 @@ class VoiceCommandManager private constructor(private val context: Context) : Te
         Log.w(TAG, "VoiceCommandManager: PTT failed: $detail")
         destroySpeechRecognizer()
         playTryAgainChime()
-        onError?.invoke(TRY_AGAIN_MESSAGE)
+        onError?.invoke(detail)
         transitionTo(ListeningState.STOPPED)
     }
 

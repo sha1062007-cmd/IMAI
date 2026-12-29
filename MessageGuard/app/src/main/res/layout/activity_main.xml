@@ -360,47 +360,47 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:text="Scan QR Phishing Image"
+            android:text="Scan QR Phishing Link"
             android:textSize="14sp"
             android:textStyle="bold"
             android:textColor="#00E5FF"
             app:strokeColor="#00E5FF"
             app:strokeWidth="1.5dp"
             app:cornerRadius="12dp"
-            android:layout_marginBottom="8dp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_scan_installed_apps"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:text="Scan Installed Apps for Banking Trojans"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:textColor="#FFB74D"
-            app:strokeColor="#FFB74D"
-            app:strokeWidth="1.5dp"
-            app:cornerRadius="12dp"
-            android:layout_marginBottom="8dp" />
+            android:layout_marginBottom="10dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_view_history"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:text="View Forensic Logs"
+            android:text="View Security Incident Logs"
             android:textSize="14sp"
             android:textStyle="bold"
             android:textColor="#0B0E14"
             app:backgroundTint="#00E5FF"
             app:cornerRadius="12dp"
-            android:layout_marginBottom="8dp" />
+            android:layout_marginBottom="10dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_view_scan_reports"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:text="File Sandbox Scan Reports"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textColor="#00E676"
+            app:strokeColor="#00E676"
+            app:strokeWidth="1.5dp"
+            app:cornerRadius="12dp"
+            android:layout_marginBottom="10dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_settings"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:text="Console Settings"
+            android:text="System Settings &amp; Alerts"
             android:textSize="14sp"
             android:textStyle="bold"
             android:textColor="#FFFFFF"

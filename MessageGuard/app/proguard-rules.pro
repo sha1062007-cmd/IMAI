@@ -34,3 +34,9 @@
 -dontwarn org.apache.logging.log4j.**
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
+
+# Preserve ONNX Runtime Native Linkage & Direct ByteBuffers
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keep class java.nio.DirectByteBuffer { *; }
+

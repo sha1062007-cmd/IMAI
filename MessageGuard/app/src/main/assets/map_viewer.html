@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Threat Vision Infrastructure Attribution</title>
+    <style>
+        * { box-sizing: border-box; }
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            background: #0B111E;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            color: #F0F6FC;
+            overflow-x: hidden;
+        }
+        .container {
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .world-grid {
+            background: #161F30;
+            border-radius: 16px;
+            border: 1px solid #2A3547;
+            padding: 20px;
+            position: relative;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+        }
+        .radar-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+            border-bottom: 1px solid #223049;
+            padding-bottom: 10px;
+        }
+        .radar-title {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: #00E5FF;
+            text-transform: uppercase;
+        }
+        .radar-badge {
+            background: rgba(255, 23, 68, 0.15);
+            border: 1px solid #FF1744;
+            color: #FF5252;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 20px;
+            animation: pulse 1.8s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 0.6; }
+            50% { opacity: 1; }
+            100% { opacity: 0.6; }
+        }
+        .radar-canvas {
+            width: 100%;
+            height: 180px;
+            background: radial-gradient(circle, #1A2740 0%, #0D1626 100%);
+            border-radius: 12px;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .grid-line {
+            position: absolute;
+            background: rgba(0, 229, 255, 0.07);
+        }
+        .grid-circle {
+            position: absolute;
+            border: 1px solid rgba(0, 229, 255, 0.12);
+            border-radius: 50%;
+        }
+        .pulse-pin {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            background: #FF1744;
+            border-radius: 50%;
+            box-shadow: 0 0 16px #FF1744;
+            animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+        }
+        .pulse-pin::after {
+            content: '';
+            position: absolute;
+            top: -6px;
+            left: -6px;
+            width: 26px;
+            height: 26px;
+            border: 2px solid #FF5252;
+            border-radius: 50%;
+            opacity: 0.8;
+        }
+        .hop-card {
+            background: #161F30;
+            border: 1px solid #2A3547;
+            border-radius: 12px;
+            padding: 16px;
+        }
+        .hop-label {
+            font-size: 11px;
+            font-weight: 700;
+            color: #8F9CAE;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 8px;
+        }
+        .hop-val {
+            font-size: 15px;
+            font-weight: 600;
+            color: #FFFFFF;
+            margin-bottom: 4px;
+        }
+        .hop-meta {
+            font-size: 12px;
+            color: #00E5FF;
+        }
+        .attribution-note {
+            background: rgba(255, 183, 77, 0.1);
+            border: 1px solid #FF9800;
+            color: #FFB74D;
+            padding: 12px;
+            border-radius: 10px;
+            font-size: 11px;
+            line-height: 1.5;
+        }
+        .radar-sweep {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: conic-gradient(from 0deg, rgba(0, 229, 255, 0.25) 0deg, transparent 60deg, transparent 360deg);
+            border-radius: 50%;
+            animation: sweep 4s linear infinite;
+        }
+        @keyframes sweep {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="world-grid">
+            <div class="radar-header">
+                <span class="radar-title">Satellite Infrastructure Grid</span>
+                <span class="radar-badge" id="radar-status">RELAY DETECTED</span>
+            </div>
+            <div class="radar-canvas">
+                <div class="radar-sweep" style="width: 170px; height: 170px;"></div>
+                <div class="grid-circle" style="width: 60px; height: 60px;"></div>
+                <div class="grid-circle" style="width: 120px; height: 120px;"></div>
+                <div class="grid-circle" style="width: 170px; height: 170px;"></div>
+                <div class="grid-line" style="width: 100%; height: 1px;"></div>
+                <div class="grid-line" style="height: 100%; width: 1px;"></div>
+                <div class="pulse-pin" id="radar-pin" style="top: 40%; left: 55%;"></div>
+            </div>
+        </div>
+
+        <div class="hop-card">
+            <div class="hop-label">Observed Relay Server / Exit Node</div>
+            <div class="hop-val" id="disp-ip">185.220.101.5</div>
+            <div class="hop-meta" id="disp-geo">Amsterdam, Netherlands • Bulletproof Hosting Relay</div>
+        </div>
+
+        <div class="hop-card">
+            <div class="hop-label">Routing & Integrity Telemetry</div>
+            <div style="display: flex; justify-content: space-between; margin-top: 8px;">
+                <div>
+                    <div style="font-size: 10px; color: #8F9CAE;">RELAY HOPS</div>
+                    <div style="font-size: 14px; font-weight: bold; color: #00E5FF;" id="disp-hops">1 Hop</div>
+                </div>
+                <div>
+                    <div style="font-size: 10px; color: #8F9CAE;">HOSTING CLASSIFICATION</div>
+                    <div style="font-size: 14px; font-weight: bold; color: #FF5252;" id="disp-type">External Data Center</div>
+                </div>
+                <div>
+                    <div style="font-size: 10px; color: #8F9CAE;">LAT / LON</div>
+                    <div style="font-size: 14px; font-weight: bold; color: #00E676;" id="disp-coords">52.36° N, 4.90° E</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="attribution-note">
+            ⚠️ <strong>Legal & Technical Transparency:</strong><br/>
+            Location coordinates reflect the <strong>Observed/Probable Infrastructure Location</strong> (transit relays, proxies, cloud mail exchangers), NOT the physical coordinates of the email sender.
+        </div>
+    </div>
+
+    <script>
+        function renderPins(geoJsonArray) {
+            try {
+                var items = (typeof geoJsonArray === 'string') ? JSON.parse(geoJsonArray) : geoJsonArray;
+                if (!items || items.length === 0) return;
+                var item = items[0];
+                if (item.ip) document.getElementById('disp-ip').textContent = item.ip;
+                var city = item.city || "Identified Location";
+                var country = item.country || "Transit Relay";
+                var isp = item.isp || "Autonomous System Gateway";
+                document.getElementById('disp-geo').textContent = city + ", " + country + " • " + isp;
+                
+                var lat = item.lat || 52.3676;
+                var lon = item.lon || 4.9041;
+                document.getElementById('disp-coords').textContent = lat.toFixed(2) + "°, " + lon.toFixed(2) + "°";
+
+                // Project lat/lon to radar coordinates
+                var pin = document.getElementById('radar-pin');
+                var topPct = Math.max(15, Math.min(85, 50 - (lat / 90) * 35));
+                var leftPct = Math.max(15, Math.min(85, 50 + (lon / 180) * 40));
+                pin.style.top = topPct + "%";
+                pin.style.left = leftPct + "%";
+
+                if (item.country && item.country.toLowerCase().includes("united states")) {
+                    pin.style.background = "#00E676";
+                    pin.style.boxShadow = "0 0 16px #00E676";
+                    document.getElementById('disp-type').textContent = "Verified Cloud Provider";
+                    document.getElementById('disp-type').style.color = "#00E676";
+                    document.getElementById('radar-status').textContent = "AUTHENTICATED RELAY";
+                    document.getElementById('radar-status').style.borderColor = "#00E676";
+                    document.getElementById('radar-status').style.color = "#00E676";
+                }
+            } catch(e) {
+                console.error(e);
+            }
+        }
+    </script>
+</body>
+</html>

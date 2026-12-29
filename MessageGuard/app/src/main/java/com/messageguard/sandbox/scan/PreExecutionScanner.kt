@@ -68,6 +68,12 @@ object PreExecutionScanner {
             scanZipOrApk(bytes, findings)
         }
 
+        // Real PDFs compress content with FlateDecode, which routinely produces whole-file
+        // entropy of 7.5–7.85. That is expected content encoding, not packing. Detect it once
+        // so the entropy gate can calibrate (Phase 2 real-world false-positive fix).
+        val pdfUsesFlateDecode = isPdf &&
+            indexOf(bytes, "/FlateDecode".toByteArray(Charsets.US_ASCII), 0) != -1
+
         // 2. High Entropy Check — corroboration required to reach MALICIOUS.
         //
         // Shannon entropy alone is a weak signal: compressed streams, embedded images, and
@@ -79,33 +85,50 @@ object PreExecutionScanner {
         // DANGEROUS_PERMISSIONS>=5, SUSPICIOUS_MIME_MISMATCH>=5 (now severity 5), or any
         // other non-entropy finding of severity >= 5.
         if (entropy > 7.5 && bytes.size > 2048) {
-            val hasCorroboratingFinding = findings.any {
-                it.category != ThreatCategory.HIGH_ENTROPY_PACKED && it.severity >= 5
-            }
-            if (hasCorroboratingFinding) {
-                // Corroborated: add with full weight — contributes meaningfully alongside the
-                // structural signal that justifies suspicion.
+            // Phase 2 real-world FP fix: a FlateDecode-compressed PDF in the 7.5–7.9 band is
+            // ordinary document compression (observed: 100KB WhatsApp PDF at entropy 7.67
+            // falsely flagged SUSPICIOUS). Informational only — sev 1 → score 10 → SAFE.
+            // Entropy >= 7.9 on a compressed PDF still escalates (possible packed payload).
+            if (isPdf && pdfUsesFlateDecode && entropy < 7.9) {
                 findings.add(
                     ThreatFinding(
                         ThreatCategory.HIGH_ENTROPY_PACKED,
-                        "High data randomness (entropy $entropy) combined with structural anomalies — consistent with an obfuscated or packed payload",
-                        6
+                        "Elevated data randomness (entropy $entropy) — expected for FlateDecode-compressed PDF streams; consistent with ordinary document compression",
+                        1
                     )
                 )
-                Log.w(TAG, "[Scanner] Entropy $entropy CORROBORATED by structural finding — severity 6")
+                Log.i(TAG, "[Scanner] Entropy $entropy expected for compressed PDF (FlateDecode present) — severity 1, informational")
             } else {
-                // Uncorroborated: entropy alone cannot reach MALICIOUS_MIN=60.
-                // Severity 3 → score 30 → SUSPICIOUS at most. Keeps the signal visible
-                // without triggering a false block.
-                findings.add(
-                    ThreatFinding(
-                        ThreatCategory.HIGH_ENTROPY_PACKED,
-                        "Elevated data randomness (entropy $entropy) — common in compressed or image-heavy files; no structural exploit confirmed",
-                        3
+                val hasCorroboratingFinding = findings.any {
+                    it.category != ThreatCategory.HIGH_ENTROPY_PACKED && it.severity >= 5
+                }
+                if (hasCorroboratingFinding) {
+                    // Corroborated: add with full weight — contributes meaningfully alongside the
+                    // structural signal that justifies suspicion.
+                    findings.add(
+                        ThreatFinding(
+                            ThreatCategory.HIGH_ENTROPY_PACKED,
+                            "High data randomness (entropy $entropy) combined with structural anomalies — consistent with an obfuscated or packed payload",
+                            6
+                        )
                     )
-                )
-                Log.i(TAG, "[Scanner] Entropy $entropy uncorroborated — severity 3, capped at SUSPICIOUS")
+                    Log.w(TAG, "[Scanner] Entropy $entropy CORROBORATED by structural finding — severity 6")
+                } else {
+                    // Uncorroborated: entropy alone cannot reach MALICIOUS_MIN=60.
+                    // Severity 3 → score 30 → SUSPICIOUS at most. Keeps the signal visible
+                    // without triggering a false block.
+                    findings.add(
+                        ThreatFinding(
+                            ThreatCategory.HIGH_ENTROPY_PACKED,
+                            "Elevated data randomness (entropy $entropy) — common in compressed or image-heavy files; no structural exploit confirmed",
+                            3
+                        )
+                    )
+                    Log.i(TAG, "[Scanner] Entropy $entropy uncorroborated — severity 3, capped at SUSPICIOUS")
+                }
             }
+
+
         }
 
         // 2b. /OpenAction and /AA corroboration rule.
@@ -148,11 +171,57 @@ object PreExecutionScanner {
         val rawStructuralScore = (findings.sumOf { it.severity * 10 }).coerceIn(0, 100)
         val structuralScore = if (hasHardExploitTrigger) maxOf(rawStructuralScore, 85) else rawStructuralScore
 
-        // 4. Secondary Multi-Signal Ensemble Scoring for Embedded URLs / Text
+        // 4. Secondary Multi-Signal Ensemble & Pre-Trained APK Engine Scanning
         var ensembleScore = 0
         if (context != null && !hasHardExploitTrigger) {
             try {
-                val extractedText = String(bytes, Charsets.ISO_8859_1)
+                // If the file is an APK, run the Pre-trained TFLite Neural Threat Engine
+                val isApk = item.originalFileName.lowercase().endsWith(".apk") || item.quarantinedFilePath.lowercase().endsWith(".apk")
+                if (isApk) {
+                    ApkStaticExtractor.extractFeatures(context, file.absolutePath)?.let { vector ->
+                        PretrainedApkThreatEngine(context).use { engine ->
+                            val apkResult = engine.scanApk(vector)
+                            if (apkResult.isMalicious) {
+                                ensembleScore = (apkResult.maliciousProbability * 100).toInt().coerceIn(0, 100)
+                                findings.add(
+                                    ThreatFinding(
+                                        ThreatCategory.EMBEDDED_EXECUTABLE,
+                                        "Pre-trained APK Neural Engine flagged high threat probability (${(apkResult.maliciousProbability * 100).toInt()}%). Risk factors: ${apkResult.riskFactors.joinToString("; ")}",
+                                        9
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // If the file is a PDF, run the Pre-trained PDF ONNX Soft-Voting Ensemble Engine
+                if (isPdf) {
+                    val pdfFeatures = extractPdfFeatureVector(bytes, findings)
+                    if (pdfFeatures.size == 21) {
+                        val pretrainedEngine = com.messageguard.ml.PretrainedThreatEngine(context)
+                        try {
+                            val pdfScore = pretrainedEngine.predictPdfEnsembleScore(pdfFeatures)
+                            val pdfEnsembleInt = (pdfScore * 100).toInt().coerceIn(0, 100)
+                            ensembleScore = maxOf(ensembleScore, pdfEnsembleInt)
+                            if (pdfEnsembleInt >= 72) {
+                                findings.add(
+                                    ThreatFinding(
+                                        ThreatCategory.EMBEDDED_EXECUTABLE,
+                                        "Pre-trained PDF ONNX Soft-Voting Ensemble flagged suspicious structure ($pdfEnsembleInt%)",
+                                        8
+                                    )
+                                )
+                            }
+                        } finally {
+                            pretrainedEngine.close()
+                        }
+                    }
+                }
+
+                // Phase 2 FP fix: feed the NLP classifier printable text only for PDFs or text binaries
+                val rawText = String(bytes, Charsets.ISO_8859_1)
+                val extractedText = Regex("""[\u0020-\u007E\r\n\t]{6,}""").findAll(rawText).joinToString(" ") { it.value }
                 val extractedUrls = Regex("""(?i)https?://[^\s<>"'()\\]+""").findAll(extractedText).map { it.value.trimEnd('.', ',', ';') }.distinct().take(10).toList()
 
                 if (extractedUrls.isNotEmpty() || isPdf) {
@@ -161,14 +230,15 @@ object PreExecutionScanner {
                         val indicators = mutableListOf<String>()
                         val explainability = mutableListOf<com.messageguard.SpamAnalyzer.ExplainabilityItem>()
                         val mlResult = spamAnalyzer.runMlPipelinePublic(
-                            message = if (isPdf) extractedText.take(500) else "",
+                            message = "", // Do not feed raw PDF binary headers (%PDF-1.4) into the text NLP model
                             urls = extractedUrls,
                             indicators = indicators,
                             explainabilityItems = explainability,
                             reputationScore = 0.0f
                         )
-                        ensembleScore = (mlResult.finalScore * 100).toInt().coerceIn(0, 100)
-                        if (ensembleScore >= 70) {
+                        val textEnsemble = (mlResult.finalScore * 100).toInt().coerceIn(0, 100)
+                        ensembleScore = maxOf(ensembleScore, textEnsemble)
+                        if (textEnsemble >= 70) {
                             findings.add(ThreatFinding(ThreatCategory.EMBEDDED_JAVASCRIPT, "Embedded phishing link or social engineering pattern detected", 7))
                         }
                     } finally {
@@ -180,18 +250,18 @@ object PreExecutionScanner {
             }
         }
 
+
         // 5. Symmetric Combination Rule (Offline & Exploit Resilient):
         // a) Hard structural exploits (e.g. /Launch) -> score >= 85 (MALICIOUS).
         // b) High-confidence ensemble (e.g. phishing PDF with clean structure) -> maxOf(structural, ensemble).
         // c) Otherwise, weighted synthesis: max(StructuralScore, (0.40 * Ensemble + 0.60 * Structural))
-        // Terminal .coerceAtMost(100): branches (a) and (b) previously had no upper bound — two
-        // co-occurring high-severity findings (e.g. /Launch sev10 + /JS sev8 = score 180 on the
-        // hard-exploit path) could exceed 100 and break any 0–100 UI widget (ProgressBar etc.).
         val finalThreatScore = when {
             hasHardExploitTrigger -> structuralScore
             ensembleScore >= com.messageguard.threatvision.data.model.ThreatThresholds.SANDBOX_MALICIOUS_MIN -> maxOf(structuralScore, ensembleScore)
             else -> maxOf(structuralScore, (0.40 * ensembleScore + 0.60 * structuralScore).toInt()).coerceIn(0, 100)
         }.coerceAtMost(100)
+
+
 
         val verdict = when {
             finalThreatScore >= com.messageguard.threatvision.data.model.ThreatThresholds.SANDBOX_MALICIOUS_MIN -> ScanVerdict.MALICIOUS
@@ -217,12 +287,41 @@ object PreExecutionScanner {
         )
     }
 
+    private fun extractPdfFeatureVector(bytes: ByteArray, findings: List<ThreatFinding>): FloatArray {
+        val vector = FloatArray(21) { 0.0f }
+        val rawText = String(bytes, Charsets.ISO_8859_1)
+        
+        vector[0] = (bytes.size.toFloat() / (1024f * 1024f)).coerceIn(0f, 10f) // File size MB
+        vector[1] = calculateShannonEntropy(bytes).toFloat() // Entropy
+        vector[2] = if (findings.any { it.category == ThreatCategory.EMBEDDED_JAVASCRIPT }) 1.0f else 0.0f // JS tag
+        vector[3] = if (findings.any { it.category == ThreatCategory.AUTO_EXECUTE_ACTION }) 1.0f else 0.0f // OpenAction/AA
+        vector[4] = if (findings.any { it.category == ThreatCategory.EMBEDDED_EXECUTABLE }) 1.0f else 0.0f // Launch/EmbeddedFiles
+        vector[5] = if (rawText.contains("/Page")) 1.0f else 0.0f
+        vector[6] = if (rawText.contains("/Encrypt")) 1.0f else 0.0f
+        vector[7] = if (rawText.contains("/ObjStm")) 1.0f else 0.0f
+        vector[8] = if (rawText.contains("/URI")) 1.0f else 0.0f
+        vector[9] = if (rawText.contains("/SubmitForm")) 1.0f else 0.0f
+        vector[10] = if (rawText.contains("/XFA")) 1.0f else 0.0f
+        vector[11] = if (rawText.contains("/RichMedia")) 1.0f else 0.0f
+        vector[12] = if (rawText.contains("/Launch")) 1.0f else 0.0f
+        vector[13] = if (rawText.contains("/EmbeddedFile")) 1.0f else 0.0f
+        vector[14] = if (rawText.contains("/Colors")) 1.0f else 0.0f
+        vector[15] = if (rawText.contains("/Font")) 1.0f else 0.0f
+        vector[16] = if (rawText.contains("/ProcSet")) 1.0f else 0.0f
+        vector[17] = if (rawText.contains("/MediaBox")) 1.0f else 0.0f
+        vector[18] = if (rawText.contains("endobj")) 1.0f else 0.0f
+        vector[19] = if (rawText.contains("stream")) 1.0f else 0.0f
+        vector[20] = if (rawText.contains("xref")) 1.0f else 0.0f
+        return vector
+    }
+
     private fun isPdfFile(bytes: ByteArray): Boolean {
         if (bytes.size < 4) return false
         // %PDF
         return bytes[0] == 0x25.toByte() && bytes[1] == 0x50.toByte() &&
                bytes[2] == 0x44.toByte() && bytes[3] == 0x46.toByte()
     }
+
 
     private fun isZipOrApk(bytes: ByteArray): Boolean {
         if (bytes.size < 4) return false
