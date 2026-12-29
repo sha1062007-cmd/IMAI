@@ -23,6 +23,7 @@ android {
         versionCode 1
         versionName "1.0"
         buildConfigField "String", "GEMINI_API_KEY", "\"${localProps.getProperty('GEMINI_API_KEY', '')}\""
+        buildConfigField "String", "BACKEND_BASE_URL", "\"${localProps.getProperty('BACKEND_BASE_URL', 'https://messageguard-api.onrender.com')}\""
         
         // Alert Configuration from local.properties / .env
         buildConfigField "String", "ALERT_EMAIL", "\"${localProps.getProperty('ALERT_EMAIL', '')}\""

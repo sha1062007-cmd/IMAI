@@ -201,7 +201,7 @@ class DetailActivity : AppCompatActivity() {
 
                 lifecycleScope.launch(Dispatchers.IO) {
                     try {
-                        val pdfUrl = "http://127.0.0.1:8000/generate-report/$caseId"
+                        val pdfUrl = "${BuildConfig.BACKEND_BASE_URL.trimEnd('/')}/generate-report/$caseId"
                         val req = Request.Builder().url(pdfUrl).build()
                         val resp = geminiClient.newCall(req).execute()
 

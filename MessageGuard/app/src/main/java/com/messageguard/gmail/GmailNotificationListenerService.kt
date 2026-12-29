@@ -66,8 +66,8 @@ class GmailNotificationListenerService : NotificationListenerService() {
         private const val CHANNEL_ID = "gmail_security_guardian_channel"
         private const val TRANSIENT_NOTIFICATION_ID = 8801
         
-        // Backend endpoint: Default Android emulator loopback 10.0.2.2:8000 or physical host LAN
-        var BACKEND_URL = "http://127.0.0.1:8000/api/analyze-trigger"
+        // Backend endpoint configured via BuildConfig.BACKEND_BASE_URL (local.properties overrideable)
+        var BACKEND_URL = "${com.messageguard.BuildConfig.BACKEND_BASE_URL.trimEnd('/')}/api/analyze-trigger"
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
